@@ -355,7 +355,7 @@
       var(--dock-tile-shadow);
     font-size: calc(var(--dock-base) * 0.44);
     line-height: 1;
-    transition: filter 0.2s ease, color 0.3s ease;
+    transition: filter 0.2s ease, color 0.3s ease, transform 0.28s cubic-bezier(0.3, 1.5, 0.5, 1);
   }
   .dock-face svg { width: 1em; height: 1em; }
   .dock-face .glyph-a {
@@ -365,7 +365,11 @@
   }
   .dock-face .glyph-a.small { font-size: 0.62em; }
   .dock-face .glyph-sign { font-size: 0.6em; margin-left: 0.05em; }
-  .dock-item:active .dock-face { filter: var(--dock-press); transition-duration: 0s; }
+  /* 按住時立刻微縮變暗，放開後彈回 */
+  .dock-item:active .dock-face { filter: var(--dock-press); transform: scale(0.92); transition-duration: 0s, 0.3s, 0.06s; }
+  /* 目前不能再按（字體已到極限）：圖示變淡、按下不縮放；仍可點擊，會提示原因 */
+  .dock-item[aria-disabled="true"] { cursor: default; }
+  .dock-item[aria-disabled="true"] .dock-face { color: rgba(244, 244, 245, 0.3); filter: none; transform: none; }
   .dock-item:focus-visible .dock-face { outline: 2px solid var(--dock-accent); outline-offset: 3px; }
 
   /* 啟用中的功能：圖示轉金色＋下方亮點（像 macOS 開啟中的 App） */
@@ -392,6 +396,30 @@
   #fxBtn[aria-expanded="true"] .dock-face,
   .wake-btn:not(.off) .dock-face,
   .is-fullscreen #fsBtn .dock-face { color: #ffd36a; }
+
+  /* 等待使用者選擇分享來源：金色亮點緩慢呼吸 */
+  #audioBtn[aria-busy="true"] .dock-face { color: rgba(255, 211, 106, 0.7); }
+  #audioBtn[aria-busy="true"] .dock-dot { opacity: 0.6; animation: dot-breath 1.8s ease-in-out infinite; }
+  @keyframes dot-breath {
+    0%, 100% { opacity: 0.25; }
+    50% { opacity: 1; }
+  }
+  /* 「下一則」外圍的倒數細線：走滿一圈就換經文 */
+  .dock-face .verse-ring {
+    position: absolute;
+    inset: 0;
+    width: 100%; height: 100%;
+    fill: none;
+    stroke: #ffd36a;
+    stroke-width: 1.5;
+    stroke-dasharray: 1 2;
+    stroke-dashoffset: 1;
+    opacity: 0;
+    transition: opacity 0.4s ease;
+    pointer-events: none;
+  }
+  .dock-face .verse-ring.on { opacity: 0.55; }
+  body.verses-hidden .dock-face .verse-ring { opacity: 0; }
 
   .dock-separator {
     flex: none;
@@ -562,8 +590,23 @@
     background: var(--menu-accent);
     color: #fff;
   }
+  .mm-row:active { background: #94691c; }
+  /* 已到極限的項目 */
+  .mm-row[aria-disabled="true"] .mm-text, .mm-row[aria-disabled="true"] .mm-meta { opacity: 0.4; }
+  .mm-row[aria-disabled="true"]:hover, .mm-row[aria-disabled="true"]:focus-visible, .mm-row[aria-disabled="true"]:active { background: rgba(255, 255, 255, 0.08); }
+  /* 還沒開啟音樂偵測時，音樂設定變淡（仍可預先設定） */
+  .mm-music { transition: opacity 0.3s ease; }
+  body:not(.audio-on) .mm-music { opacity: 0.5; }
+  body:not(.audio-on) .mm-music:hover, body:not(.audio-on) .mm-music:focus-visible, body:not(.audio-on) .mm-music:focus-within { opacity: 0.85; }
+  .audio-on .mm-music-hint { display: none; }
   .mm-check { flex: none; width: 16px; display: flex; justify-content: center; color: #ffd36a; }
   .mm-check svg { width: 12px; height: 12px; }
+  .mm-row[aria-checked] .mm-check svg {
+    opacity: 0;
+    transform: scale(0.5);
+    transition: opacity 0.15s ease, transform 0.2s cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+  .mm-row[aria-checked="true"] .mm-check svg { opacity: 1; transform: none; }
   .mm-row:hover .mm-check, .mm-row:focus-visible .mm-check, .mm-row[data-active] .mm-check { color: #fff; }
   .mm-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .mm-meta { flex: none; margin-left: 18px; color: var(--menu-muted); font-size: 12.5px; }
@@ -595,11 +638,15 @@
     -webkit-appearance: none; appearance: none;
     width: 16px; height: 16px; border-radius: 50%;
     background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.5);
+    transition: transform 0.15s ease;
   }
   .mm-slider input[type=range]::-moz-range-thumb {
     width: 16px; height: 16px; border: 0; border-radius: 50%;
     background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.5);
+    transition: transform 0.15s ease;
   }
+  .mm-slider input[type=range]:active::-webkit-slider-thumb { transform: scale(1.25); }
+  .mm-slider input[type=range]:active::-moz-range-thumb { transform: scale(1.25); }
   .mm-slider input[type=range]:focus-visible { box-shadow: 0 0 0 2px rgba(255,215,90,0.7); }
   .mm-slider-labels { display: flex; justify-content: space-between; padding: 0 46px 6px 28px; font-size: 10.5px; color: var(--menu-muted); }
   @media (pointer: coarse) { .mm-slider { padding-top: 10px; padding-bottom: 12px; } }
@@ -624,6 +671,11 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .halo, .cross, .breath-glow, .horizon { animation: none; }
+    #audioBtn[aria-busy="true"] .dock-dot { animation: none; }
+    .dock-item:active .dock-face { transform: none; }
+    .mm-row[aria-checked] .mm-check svg { transform: none; transition: none; }
+    .mm-slider input[type=range]:active::-webkit-slider-thumb { transform: none; }
+    .mm-slider input[type=range]:active::-moz-range-thumb { transform: none; }
   }
 </style>
 </head>
@@ -721,7 +773,7 @@
     </button>
     <span class="dock-separator" aria-hidden="true"></span>
     <button class="dock-item" id="nextVerseBtn" type="button" aria-label="下一則經文">
-      <span class="dock-tile"><span class="dock-face"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 5.5h4.5a3 3 0 0 1 3 3v10.5a2.2 2.2 0 0 0-2.2-2.2H1.5z"/><path d="M16.5 5.5H12a3 3 0 0 0-3 3v10.5a2.2 2.2 0 0 1 2.2-2.2h5.3z"/><path d="M19.5 9l3 3-3 3"/></svg></span></span>
+      <span class="dock-tile"><span class="dock-face"><svg class="verse-ring" id="verseRing" viewBox="0 0 50 50" aria-hidden="true"><path pathLength="1" d="M25 1H37.5A11.5 11.5 0 0 1 49 12.5V37.5A11.5 11.5 0 0 1 37.5 49H12.5A11.5 11.5 0 0 1 1 37.5V12.5A11.5 11.5 0 0 1 12.5 1Z"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 5.5h4.5a3 3 0 0 1 3 3v10.5a2.2 2.2 0 0 0-2.2-2.2H1.5z"/><path d="M16.5 5.5H12a3 3 0 0 0-3 3v10.5a2.2 2.2 0 0 1 2.2-2.2h5.3z"/><path d="M19.5 9l3 3-3 3"/></svg></span></span>
       <span class="dock-dot" aria-hidden="true"></span>
       <span class="dock-label" aria-hidden="true">下一則經文</span>
     </button>
@@ -814,8 +866,17 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
   function changeFont(dir) {
     const next = Math.round((scale + dir * STEP) * 10) / 10;
     if (next < MIN || next > MAX) { toast(dir > 0 ? '已是最大字體' : '已是最小字體'); return; }
-    scale = next; applyScale(); save();
+    scale = next; applyScale(); save(); renderLimits();
     toast('經文字體 ' + Math.round(scale * 100) + '%' + (refit() ? '（已配合畫面縮小）' : ''));
+  }
+  // 字體已到最大／最小時，對應的按鈕與選單項目變淡（仍可點，會提示原因）
+  function renderLimits() {
+    const atMax = scale + STEP > MAX + 0.01, atMin = scale - STEP < MIN - 0.01;
+    [[fontUpBtn, upRow, atMax, '放大經文字體', '已是最大字體'], [fontDownBtn, downRow, atMin, '縮小經文字體', '已是最小字體']].forEach(([btn, r, off, label, offLabel]) => {
+      btn.setAttribute('aria-disabled', String(off));
+      r.setAttribute('aria-disabled', String(off));
+      btn.querySelector('.dock-label').textContent = off ? offLabel : label;
+    });
   }
   // 切換背景主題
   function setTheme(next) {
@@ -826,12 +887,14 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
     if (theme === 'galaxy' && fx.galaxy && window.worshipGalaxyWake) window.worshipGalaxyWake();
     toast('主題：' + THEMES.find(t => t[0] === theme)[1]);
   }
-  document.getElementById('fontUp').addEventListener('click', () => changeFont(1));
-  document.getElementById('fontDown').addEventListener('click', () => changeFont(-1));
+  const fontUpBtn = document.getElementById('fontUp'), fontDownBtn = document.getElementById('fontDown');
+  fontUpBtn.addEventListener('click', () => changeFont(1));
+  fontDownBtn.addEventListener('click', () => changeFont(-1));
+  const echo = id => window.worshipDockEcho && window.worshipDockEcho(id);   // 用快捷鍵時讓對應的 Dock 按鈕亮一下
   document.addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === '+' || e.key === '=') changeFont(1);
-    if (e.key === '-' || e.key === '_') changeFont(-1);
+    if (e.key === '+' || e.key === '=') { echo('fontUp'); changeFont(1); }
+    if (e.key === '-' || e.key === '_') { echo('fontDown'); changeFont(-1); }
     if ((e.key === 't' || e.key === 'T') && !e.repeat) setTheme(THEMES[(THEMES.findIndex(t => t[0] === theme) + 1) % THEMES.length][0]);
   });
 
@@ -862,7 +925,8 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
     return b;
   }
   function setCheck(b, on) {
-    b.querySelector('.mm-check').innerHTML = on ? CHECK : '';
+    const c = b.querySelector('.mm-check');
+    if (!c.firstChild) c.innerHTML = CHECK;      // 勾選符號一直都在，由 aria-checked 控制淡入淡出
     b.setAttribute('aria-checked', String(!!on));
   }
   const fontName = () => FONTS.find(f => f[0] === font)[1];
@@ -893,7 +957,7 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
   });
   // 音樂律動（偵測電腦音樂時才有作用；不支援的裝置不顯示）
   const EQ_ITEMS = [['eqBars', '底部頻譜'], ['eqReact', '特效隨音樂律動']];
-  const eqHead = el('div', 'mm-head', '<span>音樂律動</span><span>需先開啟聲波鍵</span>');
+  const eqHead = el('div', 'mm-head', '<span>音樂律動</span><span class="mm-music-hint">需先開啟聲波鍵</span>');
   const eqRows = EQ_ITEMS.map(([k, label]) => {
     const r = row({ text: label, role: 'menuitemcheckbox', checked: fx[k], onClick: b => { fx[k] = !fx[k]; setCheck(b, fx[k]); save(); } });
     r.dataset.fx = k;
@@ -934,6 +998,7 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
   sensInput.addEventListener('keydown', e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.stopPropagation(); });
   showSens();
   const eqSupported = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+  [...eqRows, sensRow, sensLabels, ...styleRows].forEach(n => n.classList.add('mm-music'));
   // 經文停留時間：0.5～3 倍（正中間 1.0 為標準：每則約 8～20 秒，依經文長短）
   const HOLD_MIN = 0.5, HOLD_MAX = 3;
   const holdToVal = pos => Math.round((pos <= 50 ? HOLD_MIN + (1 - HOLD_MIN) * pos / 50 : 1 + (HOLD_MAX - 1) * (pos - 50) / 50) * 20) / 20;
@@ -1001,6 +1066,7 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
   subList.append(backRow, ...fontRows);
 
   function refresh() {
+    renderLimits();
     document.getElementById('mmSize').textContent = Math.round(scale * 100) + '%';
     fontRow.querySelector('.mm-meta').textContent = fontName();
     fontRows.forEach(r => setCheck(r, r.dataset.font === font));
@@ -1481,6 +1547,7 @@ void main() {
 
   let audioCtx = null, analyser = null, stream = null, freq = null, sampleRate = 48000;
   let active = false;
+  let pending = false;      // 已開啟瀏覽器的分享視窗，等待使用者選擇
   let w = 0, h = 0, dpr = 1;
   // 平滑後的各頻段強度（0～1），以及節拍偵測
   const A = { bass: 0, mid: 0, treble: 0, level: 0, beatId: 0, beatStrength: 0 };
@@ -1498,7 +1565,8 @@ void main() {
 
   function render() {
     btn.setAttribute('aria-pressed', String(active));
-    const label = active ? '停止偵測音樂' : '偵測電腦播放的音樂';
+    btn.setAttribute('aria-busy', String(pending));
+    const label = pending ? '等待選擇分享來源…' : active ? '停止偵測音樂' : '偵測電腦播放的音樂';
     btn.setAttribute('aria-label', label);
     btn.querySelector('.dock-label').textContent = label;
     document.body.classList.toggle('audio-on', active);
@@ -1516,7 +1584,9 @@ void main() {
     // Safari、Firefox 不支援分享聲音：直接提示改用 Chrome／Edge
     if (isSafari) { toast('Safari 不支援分享聲音，請改用 Chrome 或 Edge 開啟此網頁'); return; }
     if (isFirefox) { toast('Firefox 不支援分享聲音，請改用 Chrome 或 Edge 開啟此網頁'); return; }
+    if (pending) { toast('請先在瀏覽器的分享視窗選擇來源'); return; }
     toast(isMac ? '請在接下來的視窗' + HINT_TAB : '請在接下來的視窗' + HINT_SCREEN + '，或' + HINT_TAB);
+    pending = true; render();
     try {
       // Chrome／Edge 規定一定要同時要求畫面，取得後立刻停掉畫面，只留聲音
       stream = await navigator.mediaDevices.getDisplayMedia({
@@ -1529,6 +1599,8 @@ void main() {
       if (e && e.name === 'NotAllowedError') toast('已取消分享');
       else toast('此瀏覽器或環境不支援分享音訊');
       return;
+    } finally {
+      pending = false; render();
     }
     // 記下使用者選了什麼（整個螢幕／視窗／分頁），沒收到聲音時給對應的提示
     const vt = stream.getVideoTracks()[0];
@@ -1919,9 +1991,29 @@ void main() {
   const holdMult = () => Math.min(3, Math.max(0.5, (window.worshipFx && window.worshipFx.verseHold) || 1));
   const holdTime = t => Math.min(20000, 8000 + t.length * 120) * holdMult();
 
+  // 「下一則」按鈕外圍的倒數細線：total 為這則的總時間、elapsed 為已經過的時間（毫秒）
+  // 用 steps 分段前進，減少重繪；換經文時淡出
+  const ring = document.getElementById('verseRing');
+  const ringSteps = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 12 : 180;
+  let ringAnim = null;
+  function startRing(total, elapsed) {
+    if (!ring.animate) return;
+    if (ringAnim) ringAnim.cancel();
+    ringAnim = ring.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: total, easing: `steps(${ringSteps})`, fill: 'forwards' });
+    ringAnim.currentTime = elapsed;
+    ring.classList.add('on');
+  }
+  function stopRing() {
+    if (ringAnim) ringAnim.pause();
+    ring.classList.remove('on');
+  }
+
   let holdTimer = 0, swapTimer = 0, shownAt = 0;
+  let swapAt = 0;               // 淡出後要換上新經文的時間；0 表示目前不在淡出中
+  let quickFade = false;
   function display(idx) {
     current = idx;
+    swapAt = 0;
     const v = VERSES[idx];
     renderPhrases(v.text);
     refEl.textContent = v.ref;
@@ -1930,25 +2022,50 @@ void main() {
     box.classList.add('show');
     shownAt = performance.now();
     clearTimeout(holdTimer);
-    holdTimer = setTimeout(() => advance(false), FADE + holdTime(v.text));
+    const total = FADE + holdTime(v.text);
+    holdTimer = setTimeout(() => advance(false), total);
+    startRing(total, 0);
   }
   // 調整停留時間時，目前顯示中的這則也依新設定重新計算剩餘時間（至少再停留 2 秒）
   window.addEventListener('worship-verse-hold', () => {
     if (!box.classList.contains('show') || current < 0) return;
-    const remain = FADE + holdTime(VERSES[current].text) - (performance.now() - shownAt);
+    const elapsed = performance.now() - shownAt;
+    const remain = Math.max(2000, FADE + holdTime(VERSES[current].text) - elapsed);
     clearTimeout(holdTimer);
-    holdTimer = setTimeout(() => advance(false), Math.max(2000, remain));
+    holdTimer = setTimeout(() => advance(false), remain);
+    startRing(elapsed + remain, elapsed);
   });
   // 換到下一則（或指定的 target）；quick = 使用者手動按的，用較快的淡出
   // 目標在按下時就決定，連按幾下就會跳幾則
   function advance(quick, target = nextIndex()) {
     current = target;
     clearTimeout(holdTimer); clearTimeout(swapTimer);
-    const visible = box.classList.contains('show');
-    box.classList.toggle('quick', quick);
-    box.classList.remove('show');
-    if (visible) swapTimer = setTimeout(() => display(target), quick ? 650 : FADE + 600);
-    else display(target);
+    stopRing();
+    const now = performance.now();
+    let wait = 0;
+    if (box.classList.contains('show')) {
+      box.classList.toggle('quick', quick);
+      box.classList.remove('show');
+      quickFade = quick;
+      wait = quick ? 650 : FADE + 600;
+    } else if (swapAt) {
+      // 淡出途中又換：不中斷淡出，只改成新的目標；連按時等停下來才淡入最後那一則
+      if (quick && !quickFade) { hurryFade(); quickFade = true; wait = 650; }
+      else wait = Math.max(swapAt - now, 350);
+    }
+    if (!wait) { display(target); return; }
+    swapAt = now + wait;
+    swapTimer = setTimeout(() => display(target), wait);
+  }
+  // 自動輪播的慢速淡出途中按了換經文：從目前的透明度接著改用快速淡出
+  function hurryFade() {
+    const cs = getComputedStyle(box);
+    const from = { opacity: cs.opacity, filter: cs.filter };
+    box.style.transition = 'none';
+    Object.assign(box.style, from);
+    box.classList.add('quick');
+    void box.offsetWidth;
+    box.style.transition = ''; box.style.opacity = ''; box.style.filter = '';
   }
 
   const toast = msg => window.worshipToast && window.worshipToast(msg);
@@ -2007,9 +2124,10 @@ void main() {
   // 鍵盤：N 下一則、S 切換隨機、H 顯示／隱藏經文
   document.addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('.mac-menu')) return;
-    if (e.key === 'n' || e.key === 'N') nextVerse();
-    if (e.key === 's' || e.key === 'S') setShuffle(!shuffle);
-    if (e.key === 'h' || e.key === 'H') setHidden(!hidden);
+    const echo = id => window.worshipDockEcho && window.worshipDockEcho(id);
+    if (e.key === 'n' || e.key === 'N') { echo('nextVerseBtn'); nextVerse(); }
+    if (e.key === 's' || e.key === 'S') { echo('shuffleBtn'); setShuffle(!shuffle); }
+    if (e.key === 'h' || e.key === 'H') { echo('verseToggleBtn'); setHidden(!hidden); }
   });
   // 簡報筆與方向鍵：PageDown／→ 下一則、PageUp／← 上一則（按住不放只算一次）
   // 用鍵盤操作 Dock 時，左右鍵仍是在圖示間移動
@@ -2488,7 +2606,11 @@ void main() {
   function hop(el) {
     if (reduce) return;
     const st = entry(el);
-    if (st.hopping) return;
+    if (st.hopping) {           // 彈跳途中再按：從目前高度再往上跳，最高不超過原本的 1.15 倍
+      const room = Math.max(0, 1.15 * st.launch * st.launch / (2 * st.gravity) - st.lift);
+      st.rise = Math.sqrt(2 * st.gravity * room);
+      return;
+    }
     const height = st.size * S.hop;
     st.gravity = (8 * height) / (S.hopTime * S.hopTime);
     st.launch = (st.gravity * S.hopTime) / 2;
@@ -2497,6 +2619,16 @@ void main() {
     el.setAttribute('data-hop', '');
     wake();
   }
+
+  // 用快捷鍵操作時，對應的按鈕亮一下（Dock 可能正從隱藏中淡入，所以亮度先停留一會）
+  window.worshipDockEcho = id => {
+    const el = document.getElementById(id);
+    const face = el && el.querySelector('.dock-face');
+    if (!face || !face.animate || el.getAttribute('aria-disabled') === 'true') return;
+    if (face._echo) face._echo.cancel();
+    const lit = { filter: 'brightness(1.6)', transform: reduce ? 'none' : 'scale(0.94)' };
+    face._echo = face.animate([lit, { ...lit, transform: 'none', offset: 0.45 }, { filter: 'brightness(1)', transform: 'none' }], { duration: 900, easing: 'ease-out' });
+  };
 
   const onMove = e => { pointer.x = e.clientX; pointer.inside = true; wake(); };
   const onLeave = () => { pointer.inside = false; wake(); };
@@ -2507,10 +2639,17 @@ void main() {
   // 觸控放開後恢復原大小
   root.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') onLeave(); });
 
+  // 先記下按之前是否已到極限：到極限時不彈跳，但剛好按到極限的那一下仍要有回饋
+  let blocked = false;
+  root.addEventListener('click', e => {
+    const el = e.target.closest('.dock-item');
+    blocked = !!el && el.getAttribute('aria-disabled') === 'true';
+  }, true);
+
   children.forEach(el => {
     if (!el.classList.contains('dock-item')) return;
     // 用滑鼠或觸控點完就放開焦點，之後左右鍵才會是換經文
-    el.addEventListener('click', e => { hop(el); if (e.detail > 0) el.blur(); });
+    el.addEventListener('click', e => { if (!blocked) hop(el); if (e.detail > 0) el.blur(); });
     el.addEventListener('focus', () => { if (el.matches(':focus-visible')) { focused = el; wake(); } });
     el.addEventListener('blur', () => { focused = null; wake(); });
   });
