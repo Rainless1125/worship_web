@@ -2890,14 +2890,15 @@ void main() {
   const canvas = container.querySelector('canvas');
   const crossWrap = document.querySelector('.cross-wrap');
   const on = () => window.worshipTheme === 'ocean';
-  const PIXEL_BUDGET = 1.6e6;      // 繪圖像素上限，4K 螢幕也不會太吃力
+  const PIXEL_BUDGET = 2.1e6;      // 繪圖像素上限（約 1080p），4K 螢幕也不會太吃力
   const MAX_RIPPLES = 3, RIPPLE_SECONDS = 7, FADE_MS = 1600;
 
   const VERTEX = `#version 300 es
 const vec2 corners[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
 void main() { gl_Position = vec4(corners[gl_VertexID], 0.0, 1.0); }`;
 
-  // 座標都以畫面高度為單位：x 以十字架為中心、y 以海平線為 0（往下為正）
+  // 座標以畫面高度為單位：x 以十字架為中心、y 以海平線為 0（往下為正）；海面以公尺計算
+  const WAVES = 30;
   const FRAGMENT = `#version 300 es
 precision highp float;
 uniform vec2 uResolution;
@@ -2905,7 +2906,11 @@ uniform float uHorizon;      // 海平線位置（0 = 畫面頂端、1 = 底部�
 uniform float uTime;
 uniform float uGlow;         // 波光亮度（音樂律動時跟著起伏）
 uniform vec2 uRipples[${MAX_RIPPLES}];   // x = 半徑、y = 強度
+uniform vec4 uWaves[${WAVES}];           // 每道波浪：方向與波數 k（xy）、角頻率、斜率
+uniform vec2 uPhase[${WAVES}];           // x = 起始相位、y = 波數大小
 out vec4 fragColor;
+const float FOCAL = 1.25;    // 鏡頭視角
+const float EYE = 2.4;       // 視線離水面的高度（公尺）
 
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) {
@@ -2913,29 +2918,20 @@ float noise(vec2 p) {
   vec2 w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
   return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), w.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), w.x), w.y);
 }
+float fbm(vec2 p) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 5; i++) { s += a * noise(p); p = mat2(1.62, 1.18, -1.18, 1.62) * p + 7.3; a *= 0.5; }
+  return s;
+}
 
 // 天空：up = 離海平線的高度，由下往上從暖光轉成深藍
 vec3 sky(float x, float up) {
-  vec3 c = mix(vec3(0.255, 0.470, 0.560), vec3(0.090, 0.235, 0.375), smoothstep(0.0, 0.20, up));
-  c = mix(c, vec3(0.022, 0.075, 0.165), smoothstep(0.12, 0.62, up));
-  x /= clamp(uResolution.x / uResolution.y, 0.42, 1.0);                       // 直式畫面較窄，暖光也跟著收窄，兩側保持藍色
-  float side = exp(-x * x * 2.2);
-  c += vec3(0.62, 0.34, 0.14) * side * exp(-up * 11.0) * 0.75;                 // 海平線的晨光
+  vec3 c = mix(vec3(0.270, 0.445, 0.530), vec3(0.095, 0.225, 0.360), smoothstep(0.0, 0.20, up));
+  c = mix(c, vec3(0.022, 0.070, 0.155), smoothstep(0.10, 0.62, up));
+  x /= clamp(uResolution.x / uResolution.y, 0.42, 1.0);      // 直式畫面較窄，暖光也跟著收窄，兩側保持藍色
+  c += vec3(0.62, 0.33, 0.13) * exp(-x * x * 2.2) * exp(-up * 11.0) * 0.75;    // 海平線的晨光
   c += vec3(0.36, 0.22, 0.09) * exp(-(x * x * 3.0 + up * up * 7.0)) * 0.34;    // 十字架周圍的暖光
   return c;
-}
-
-// 海浪高度：三層緩慢的湧浪；遠處的細浪逐層淡掉，避免閃爍
-float waves(vec2 p, float foot) {
-  float h = 0.0, amp = 1.0, freq = 0.75;
-  for (int i = 0; i < 4; i++) {
-    float keep = 1.0 - smoothstep(0.18, 0.55, freq * foot);
-    float t = uTime * (0.16 + 0.05 * float(i));
-    h += amp * keep * (noise(p * freq + vec2(t * 0.35, t)) + noise(p * freq * 1.13 + vec2(-t * 0.45, t * 0.7) + 17.0) - 1.0);
-    p = mat2(0.88, 0.47, -0.47, 0.88) * p;
-    amp *= 0.46; freq *= 2.05;
-  }
-  return h;
 }
 
 void main() {
@@ -2944,60 +2940,110 @@ void main() {
   float x = (uv.x - 0.5) * aspect;
   float y = uv.y - uHorizon;
   float px = 1.0 / uResolution.y;
+  vec3 c;
 
-  // --- 天空與薄雲 ---
-  float up = max(-y, 0.0);
-  vec3 air = sky(x, up);
-  vec2 cp = vec2(x * 1.5 + uTime * 0.006, up * 8.5);
-  float cloud = noise(cp) * 0.55 + noise(cp * 2.1 + 5.2) * 0.3 + noise(cp * 4.3 + 9.7) * 0.15;
-  cloud = smoothstep(0.44, 0.86, cloud) * smoothstep(0.0, 0.05, up) * (1.0 - smoothstep(0.22, 0.6, up));
-  air = mix(air, air * 1.25 + vec3(0.085, 0.075, 0.070), cloud * 0.55);
+  if (y < 0.0) {
+    // --- 天空與高空薄雲：雲層依透視往海平線收攏，靠近光的一側被照亮 ---
+    float up = -y;
+    c = sky(x, up);
+    float far = 1.0 / (up + 0.10);
+    vec2 cp = vec2(x * far * 0.55 + uTime * 0.004, far * 1.15);
+    vec2 warp = vec2(fbm(cp * 1.3 + 3.1), fbm(cp * 1.3 + 11.7)) - 0.5;
+    float body = fbm(cp * vec2(0.9, 1.7) + warp * 1.1);
+    float lit = fbm(cp * vec2(0.9, 1.7) + warp * 1.1 + vec2(-x * 0.10, 0.16));
+    float cloud = smoothstep(0.46, 0.78, body) * smoothstep(0.0, 0.07, up) * (1.0 - smoothstep(0.30, 0.62, up));
+    float warm = exp(-x * x * 1.6) * exp(-up * 3.2);
+    vec3 tone = c * 0.92 + mix(vec3(0.050, 0.072, 0.095), vec3(0.34, 0.235, 0.145), warm) * (0.55 + clamp((body - lit) * 4.0, -0.5, 1.2));
+    c = mix(c, tone, cloud * 0.75);
+  } else {
+    // --- 海面：把畫面上的點換算成海面上的實際位置 ---
+    float d = max(y, px * 0.5);
+    float dist = EYE * FOCAL / d;
+    vec2 p = vec2(x * EYE / d, dist);
+    vec2 foot = vec2(dist / FOCAL, dist / d) * px;          // 一個像素涵蓋的海面範圍
+    // 水面有些地方被微風吹皺、有些地方較平滑
+    float gust = noise(p * vec2(0.055, 0.030) + vec2(uTime * 0.012, 0.0)) * 0.65 + noise(p * vec2(0.17, 0.085) + 9.0) * 0.35;
+    float ruffle = mix(0.50, 1.30, smoothstep(0.28, 0.70, gust));
+    vec2 slope = vec2(0.0);
+    float lost = 0.0006, height = 0.0;
+    vec2 q = p;
+    for (int i = 0; i < ${WAVES}; i++) {
+      vec4 w = uWaves[i];
+      float k = uPhase[i].y;
+      float s = w.w * (i > 9 ? ruffle : 1.0);
+      float blur = dot(abs(w.xy), foot);
+      if (blur > 5.0) { lost += 0.5 * s * s; continue; }    // 遠到完全看不見的細浪不必計算
+      float keep = exp(-blur * blur * 0.22);                // 遠處看不清的細浪淡掉，改成讓反光變柔
+      float a = dot(w.xy, q) - w.z * uTime + uPhase[i].x;
+      float crest = exp(sin(a) - 1.0);                      // 波峰較尖、波谷較平
+      float bend = crest * cos(a) * 1.75;
+      vec2 dir = w.xy / k;
+      slope += dir * (s * keep * bend);
+      height += s / k * keep * (crest - 0.47);
+      q -= dir * (bend * s / k * keep * 1.4);               // 大浪帶動小浪，紋理才不會規則重複
+      lost += 0.5 * s * s * (1.0 - keep * keep);
+    }
+    // 換經文時，從十字架腳下散開的一圈漣漪
+    float ring = 0.0;
+    float reach = length(vec2(x, d * 2.6));
+    for (int i = 0; i < ${MAX_RIPPLES}; i++) {
+      float r = (reach - uRipples[i].x) / (0.05 + uRipples[i].x * 0.12);
+      ring += uRipples[i].y * exp(-r * r) * cos(r * 3.2);
+    }
+    ring *= smoothstep(0.0, 0.16, d);
+    slope.y -= ring * 0.022;
 
-  // --- 海面 ---
-  float d = max(y, 0.0);
-  float depth = 1.0 / (d + 0.055);                   // 透視：越靠近海平線越遠
-  vec2 p = vec2(x * depth * 0.72, depth * 1.7);
-  float foot = depth * depth * 1.7 * px;             // 一個像素涵蓋的海面範圍
-  float e = max(0.03, foot * 0.7);
-  float h0 = waves(p, foot);
-  vec2 slope = vec2(waves(p + vec2(e, 0.0), foot) - h0, waves(p + vec2(0.0, e), foot) - h0) / e;
-  // 換經文時，從十字架腳下擴散開的一圈漣漪
-  float ring = 0.0;
-  float reach = length(vec2(x, d * 2.6));
-  for (int i = 0; i < ${MAX_RIPPLES}; i++) {
-    float q = (reach - uRipples[i].x) / (0.05 + uRipples[i].x * 0.12);
-    ring += uRipples[i].y * exp(-q * q) * cos(q * 3.2);
+    vec3 view = normalize(vec3(x, -d, FOCAL));
+    vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+    float rough = sqrt(lost);
+    vec3 r = reflect(view, n);
+    float rz = max(r.z, 0.2);
+    vec2 seen = vec2(r.x, abs(r.y) + rough * 0.75) / rz * FOCAL;   // 倒影對應到天空的哪個位置
+    float facing = max(dot(-view, n), 0.0) + rough * 0.55;
+    float fresnel = 0.05 + 0.95 * pow(1.0 - min(facing, 1.0), 4.0);
+
+    vec3 deep = vec3(0.012, 0.068, 0.106);
+    deep += vec3(0.014, 0.078, 0.086) * clamp(height * 2.4 + 0.40, 0.0, 1.0);   // 光透過波峰，帶一點藍綠
+    deep *= 1.0 + clamp(slope.y * 3.2 - slope.x * 1.2, -0.55, 1.1);              // 迎光與背光的波面深淺不同，近處才有起伏
+    vec3 mirror = sky(seen.x, seen.y);
+    c = mix(deep, mirror, fresnel);
+
+    // 十字架的光：每一片小波面剛好把光反射進眼睛時才會亮，自然形成閃爍的波光
+    vec2 lamp = vec2(0.0, 0.135);
+    vec2 size = vec2(0.040, 0.085);
+    vec2 spreadOut = size * size + vec2(1.6, 5.0) * lost;
+    vec2 miss = seen - lamp - vec2(0.0, rough * 0.5);
+    float hit = exp(-0.5 * dot(miss * miss, 1.0 / spreadOut));
+    float energy = sqrt(size.x * size.y / sqrt(spreadOut.x * spreadOut.y));
+    float calm = mix(1.0, 0.45, smoothstep(0.02, 0.12, d)) + 0.25 * smoothstep(0.32, 0.50, d);        // 經文所在的水面收斂一些，字比較好讀
+    c += vec3(1.0, 0.68, 0.32) * hit * energy * (0.10 + 0.90 * fresnel) * 1.7 * calm * uGlow;
+    // 細碎的亮點：只有角度剛好的波面才會閃一下
+    vec2 tight = vec2(0.010, 0.022) * vec2(0.010, 0.022) + vec2(0.5, 1.2) * lost;
+    vec2 gap = seen - vec2(0.0, 0.17);
+    float spark = exp(-0.5 * dot(gap * gap, 1.0 / tight)) * sqrt(0.010 * 0.022 / sqrt(tight.x * tight.y));
+    c += vec3(1.0, 0.88, 0.66) * spark * (0.15 + 0.85 * fresnel) * 1.5 * calm * uGlow;
+    c += vec3(0.50, 0.56, 0.52) * max(ring, 0.0) * 0.018;
+
+    // 遠方的海面隱入空氣裡，和天空柔和相接
+    c = mix(c, sky(x, 0.0), exp(-d * 42.0) * 0.60);
   }
-  slope.y += ring * 0.9;
-
-  float near = smoothstep(0.0, 0.55, d);
-  float rough = mix(0.35, 1.0, smoothstep(0.0, 0.12, d));
-  float mirror = d * 0.85 + 0.02 + slope.y * 0.085 * rough;
-  vec3 reflected = sky(x + slope.x * 0.10 * rough, max(mirror, 0.0));
-  float fresnel = mix(0.92, 0.42, near) - slope.y * 0.10;
-  vec3 deep = mix(vec3(0.030, 0.150, 0.215), vec3(0.008, 0.052, 0.092), near);
-  vec3 sea = mix(deep, reflected, clamp(fresnel, 0.0, 1.0));
-  sea *= mix(1.0, 0.74, smoothstep(0.03, 0.14, d));      // 經文所在的水面稍微壓暗，字比較好讀
-
-  // 十字架的光在水面拉成一道長長的波光：遠處窄、近處寬，被波浪切成一片片
-  float width = 0.045 + d * 0.34;
-  float off = (x + slope.x * (0.035 + d * 0.16)) / width;
-  float path = exp(-off * off);
-  float facet = smoothstep(0.10, 1.15, slope.y * 0.85 + 0.30);
-  float glint = path * mix(0.75, facet * 1.15, smoothstep(0.0, 0.10, d)) * mix(1.0, 0.16, smoothstep(0.02, 0.42, d));
-  sea += vec3(1.0, 0.74, 0.40) * glint * 0.62 * uGlow;
-  sea += vec3(0.75, 0.80, 0.72) * max(ring, 0.0) * 0.16;
-
-  // 海平線有一層薄霧，讓天與海柔和相接
-  float haze = exp(-d * 34.0);
-  sea = mix(sea, sky(x, 0.0), haze * 0.55);
-
-  vec3 c = mix(air, sea, smoothstep(-px, px, y));
-  c += vec3(1.0, 0.80, 0.52) * exp(-abs(y) * 260.0) * exp(-x * x * 5.0) * 0.22 * uGlow;
+  c += vec3(1.0, 0.80, 0.52) * exp(-abs(y) * 260.0) * exp(-x * x * 5.0) * 0.20 * uGlow;
   c *= 1.0 - 0.30 * smoothstep(0.45, 1.15, length(vec2(x / max(aspect, 1.0) * 1.35, uv.y - 0.5)) * 1.25);
+  c = c / (1.0 + max(max(c.r, max(c.g, c.b)) - 0.75, 0.0));      // 最亮的地方柔和收住，不會死白
   c += (hash(gl_FragCoord.xy + 0.5) - 0.5) / 255.0;    // 細微雜訊，避免漸層出現色帶
   fragColor = vec4(c, 1.0);
 }`;
+
+  // 波浪組成：從 11 公尺的長浪到幾公分的細紋，方向大致朝向畫面前方；速度依真實水波公式再放慢
+  const waveData = new Float32Array(WAVES * 4), phaseData = new Float32Array(WAVES * 2);
+  for (let i = 0; i < WAVES; i++) {
+    const rnd = n => { const v = Math.sin((i + 1) * n) * 43758.5453; return v - Math.floor(v); };
+    const k = 2 * Math.PI / 11 * Math.pow(1.19, i) * (0.94 + rnd(12.9) * 0.12);
+    const angle = -Math.PI / 2 + 0.25 + (rnd(78.2) - 0.5) * (1.4 + i / WAVES * 2.2);
+    const slope = i < 4 ? 0.013 + i * 0.003 : i < 16 ? 0.031 : 0.040;
+    waveData.set([Math.cos(angle) * k, Math.sin(angle) * k, Math.sqrt(9.8 * k) * 0.55, slope], i * 4);
+    phaseData.set([rnd(37.7) * 6.283, k], i * 2);
+  }
 
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false });
   if (!gl) { canvas.hidden = true; return; }     // 不支援 WebGL2 時，仍會顯示 CSS 的靜態海天漸層
@@ -3015,7 +3061,7 @@ void main() {
     gl.attachShader(program, vs); gl.attachShader(program, fs); gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
     u = {};
-    ['uResolution', 'uHorizon', 'uTime', 'uGlow', 'uRipples'].forEach(n => { u[n] = gl.getUniformLocation(program, n); });
+    ['uResolution', 'uHorizon', 'uTime', 'uGlow', 'uRipples', 'uWaves', 'uPhase'].forEach(n => { u[n] = gl.getUniformLocation(program, n); });
     vao = gl.createVertexArray();
     return true;
   }
@@ -3048,6 +3094,8 @@ void main() {
     gl.uniform1f(u.uTime, time);
     gl.uniform1f(u.uGlow, glow);
     gl.uniform2fv(u.uRipples, packed);
+    gl.uniform4fv(u.uWaves, waveData);
+    gl.uniform2fv(u.uPhase, phaseData);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   function frame(now) {
