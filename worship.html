@@ -25,6 +25,28 @@
     background: #000;
     overflow: hidden;
   }
+  /* 平靜海洋（WebGL）；背景漸層是不支援 WebGL2 時的靜態備援 */
+  .ocean {
+    position: fixed; inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+    background: linear-gradient(180deg, #06132a 0%, #173c60 36%, #5c8390 48%, #123c50 53%, #031018 100%);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 1.5s ease, visibility 0s linear 1.5s;
+  }
+  .ocean canvas {
+    position: absolute; inset: 0;
+    display: block;
+    width: 100%; height: 100%;
+  }
+  .theme-ocean .ocean { opacity: 1; visibility: visible; transition: opacity 1.5s ease, visibility 0s; }
+  .theme-ocean .galaxy,
+  .theme-ocean .horizon { display: none; }
+  .theme-ocean .light-rays { opacity: 0.16; mix-blend-mode: screen; }   /* 光束在海上只留淡淡一層 */
+  .theme-ocean .verse-text { text-shadow: 0 1px 3px rgba(2, 16, 28, 0.75), 0 0 18px rgba(2, 16, 28, 0.6); }
+  .theme-ocean .verse-ref { color: #ffe0a0; text-shadow: 0 1px 3px rgba(2, 16, 28, 0.8), 0 0 14px rgba(2, 16, 28, 0.6); }
   /* 銀河星空（WebGL） */
   .galaxy {
     position: fixed; inset: 0;
@@ -514,6 +536,7 @@
     letter-spacing: 0.05em;
     color: var(--menu-muted);
   }
+  .mm-list { max-height: calc(100vh - 100px); max-height: calc(100dvh - 100px); overflow-y: auto; scrollbar-width: thin; }   /* 螢幕較矮時選單可捲動 */
   .mm-sep { height: 1px; margin: 5px 10px; background: rgba(255, 255, 255, 0.1); }
   .mm-row {
     display: flex;
@@ -606,6 +629,7 @@
 </head>
 <body>
   <div class="horizon" aria-hidden="true"></div>
+  <div class="ocean" id="ocean" aria-hidden="true"><canvas></canvas></div>
   <div class="galaxy" id="galaxy" aria-hidden="true"><canvas></canvas></div>
   <div class="light-rays" id="lightRays" aria-hidden="true"><canvas></canvas></div>
   <div class="particles" id="particles" aria-hidden="true"><canvas></canvas></div>
@@ -756,14 +780,18 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
     ['huninn',     '粉圓',       '"Huninn"']
   ];
   let font = 'goround';     // 預設經文字體：昭源甜圓
+  // 背景主題：[代號, 顯示名稱]
+  const THEMES = [['galaxy', '星空宇宙'], ['ocean', '平靜海洋']];
+  let theme = 'galaxy';     // 預設主題：星空宇宙
   const MIN = 0.7, MAX = 1.8, STEP = 0.1;
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
     if (saved.fx) Object.keys(fx).forEach(k => { if (typeof saved.fx[k] === typeof fx[k]) fx[k] = saved.fx[k]; });
     if (typeof saved.scale === 'number') scale = Math.min(MAX, Math.max(MIN, saved.scale));
     if (FONTS.some(f => f[0] === saved.font)) font = saved.font;
+    if (THEMES.some(t => t[0] === saved.theme)) theme = saved.theme;
   } catch (e) {}
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ fx, scale, font })); } catch (e) {} };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ fx, scale, font, theme })); } catch (e) {} };
 
   const body = document.body;
   const applyFx = () => Object.keys(fx).forEach(k => body.classList.toggle('no-' + k, !fx[k]));
@@ -772,7 +800,11 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
     const f = FONTS.find(x => x[0] === font);
     document.documentElement.style.setProperty('--verse-font', f[2]);
   };
-  applyFx(); applyScale(); applyFont();
+  const applyTheme = () => {
+    window.worshipTheme = theme;      // 提供給各特效判斷目前主題
+    THEMES.forEach(([k]) => body.classList.toggle('theme-' + k, k === theme));
+  };
+  applyFx(); applyScale(); applyFont(); applyTheme();
   // 字體大小或字型改變後，請經文重新配合畫面；回傳是否有自動縮小
   const refit = () => !!(window.worshipVerseFit && window.worshipVerseFit() < 1);
 
@@ -785,12 +817,22 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
     scale = next; applyScale(); save();
     toast('經文字體 ' + Math.round(scale * 100) + '%' + (refit() ? '（已配合畫面縮小）' : ''));
   }
+  // 切換背景主題
+  function setTheme(next) {
+    if (next === theme) return;
+    theme = next; applyTheme(); save(); refresh();
+    if (isOpen()) placeMain();        // 選單項目數量會變，重新貼齊按鈕
+    window.dispatchEvent(new Event('worship-theme'));
+    if (theme === 'galaxy' && fx.galaxy && window.worshipGalaxyWake) window.worshipGalaxyWake();
+    toast('主題：' + THEMES.find(t => t[0] === theme)[1]);
+  }
   document.getElementById('fontUp').addEventListener('click', () => changeFont(1));
   document.getElementById('fontDown').addEventListener('click', () => changeFont(-1));
   document.addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === '+' || e.key === '=') changeFont(1);
     if (e.key === '-' || e.key === '_') changeFont(-1);
+    if ((e.key === 't' || e.key === 'T') && !e.repeat) setTheme(THEMES[(THEMES.findIndex(t => t[0] === theme) + 1) % THEMES.length][0]);
   });
 
   // ===== macOS 玻璃選單 =====
@@ -803,6 +845,7 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
   const CHEVRON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3.5L10.5 8 6 12.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const BACK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 3.5L5.5 8 10 12.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const FX_ITEMS = [['lightrays', '天降光束'], ['bokeh', '光點粒子'], ['galaxy', '銀河星空'], ['meteors', '流星'], ['horizon', '地平線微光']];
+  const GALAXY_ONLY = ['galaxy', 'meteors', 'horizon'];      // 只屬於星空宇宙的特效，其他主題不顯示
 
   const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n; };
   function row({ text, meta, chevron, checked, role = 'menuitem', onClick, cls }) {
@@ -825,6 +868,12 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
   const fontName = () => FONTS.find(f => f[0] === font)[1];
 
   // 主選單內容
+  const themeHead = el('div', 'mm-head', '<span>主題</span>');
+  const themeRows = THEMES.map(([key, label]) => {
+    const r = row({ text: label, role: 'menuitemradio', checked: key === theme, onClick: () => setTheme(key) });
+    r.dataset.theme = key;
+    return r;
+  });
   const sizeHead = el('div', 'mm-head');
   sizeHead.innerHTML = '<span>經文字體</span><span id="mmSize"></span>';
   const fontRow = row({ text: '字體', meta: '', chevron: true, onClick: (b, e) => toggleSub(e.detail === 0) });
@@ -933,7 +982,7 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
   denInput.addEventListener('change', save);
   denInput.addEventListener('keydown', e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.stopPropagation(); });
   showDen();
-  mainList.append(sizeHead, fontRow, upRow, downRow, holdHead, holdRow, holdLabels, el('div', 'mm-sep'), fxHead, ...fxRows, denHead, denRow, denLabels,
+  mainList.append(themeHead, ...themeRows, el('div', 'mm-sep'), sizeHead, fontRow, upRow, downRow, holdHead, holdRow, holdLabels, el('div', 'mm-sep'), fxHead, ...fxRows, denHead, denRow, denLabels,
     ...(eqSupported ? [el('div', 'mm-sep'), eqHead, ...eqRows, sensHead, sensRow, sensLabels, styleHead, ...styleRows] : []));
 
   // 字體子選單（每個名稱用該字體本身顯示）
@@ -955,6 +1004,8 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
     document.getElementById('mmSize').textContent = Math.round(scale * 100) + '%';
     fontRow.querySelector('.mm-meta').textContent = fontName();
     fontRows.forEach(r => setCheck(r, r.dataset.font === font));
+    themeRows.forEach(r => setCheck(r, r.dataset.theme === theme));
+    fxRows.forEach(r => { r.hidden = theme !== 'galaxy' && GALAXY_ONLY.includes(r.dataset.fx); });
   }
 
   const isOpen = () => menu.classList.contains('open');
@@ -1038,14 +1089,14 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
     if (e.pointerType !== 'mouse') return;
     clearTimeout(subTimer); subTimer = setTimeout(() => openSub(false), 120);
   });
-  [upRow, downRow, ...fxRows].forEach(r => r.addEventListener('pointerenter', e => {
+  [...themeRows, upRow, downRow, ...fxRows].forEach(r => r.addEventListener('pointerenter', e => {
     if (e.pointerType !== 'mouse' || inline) return;
     clearTimeout(subTimer); subTimer = setTimeout(() => closeSub(false), 220);
   }));
   sub.addEventListener('pointerenter', () => clearTimeout(subTimer));
 
   // 鍵盤操作：上下移動、→ 展開子選單、← / Esc 返回
-  const mainRows = () => [...mainList.querySelectorAll('.mm-row')];
+  const mainRows = () => [...mainList.querySelectorAll('.mm-row')].filter(r => !r.hidden);
   const subRows = () => [...subList.querySelectorAll('.mm-row')].filter(r => !r.hidden);
   function focusRow(r) { if (r) r.focus({ preventScroll: true }); }
   function moveIn(rows, dir) {
@@ -1918,10 +1969,11 @@ void main() {
     renderShuffle();
     toast(shuffle ? '🔀 隨機播放經文' : '依序播放經文');
   }
-  // 手動換經文時：銀河星空曲速推進＋天降光束送出光波＋光點粒子漣漪
+  // 手動換經文時：銀河星空曲速推進（海洋主題則是水面漣漪）＋天降光束送出光波＋光點粒子漣漪
   const changeVerse = target => {
     advance(true, target);
     window.worshipGalaxyWarp && window.worshipGalaxyWarp();
+    window.worshipOceanRipple && window.worshipOceanRipple();
     window.worshipLightRaysPulse && window.worshipLightRaysPulse();
     window.worshipParticlesBurst && window.worshipParticlesBurst();
   };
@@ -2275,7 +2327,7 @@ void main() {
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
     last = now; time += dt;
     ctx.clearRect(0, 0, w, h);
-    if (!window.worshipFx.meteors) {
+    if (!window.worshipFx.meteors || window.worshipTheme === 'ocean') {
       meteors = []; embers = []; nextMeteor = now + 3000;
       requestAnimationFrame(draw); return;
     }
@@ -2488,7 +2540,7 @@ void main() {
 (() => {
   const container = document.getElementById('galaxy');
   const canvas = container.querySelector('canvas');
-  const fxOn = () => !window.worshipFx || window.worshipFx.galaxy !== false;
+  const fxOn = () => !window.worshipFx || window.worshipFx.galaxy !== false && window.worshipTheme !== 'ocean';
 
   // ---- 參數（對應原元件的 props） ----
   const S = {
@@ -2827,6 +2879,208 @@ void main() {
   window.addEventListener('worship-density', resize);   // 粒子數量改變時重設解析度
   // 預先編譯會用到的其他變體，避免第一次互動時卡頓
   setTimeout(() => build(false, true), 500);
+  resize();
+})();
+</script>
+
+<script>
+// 平靜海洋（主題）：黎明前的海面，十字架立在海平線上，光倒映成水面上的一道波光
+(() => {
+  const container = document.getElementById('ocean');
+  const canvas = container.querySelector('canvas');
+  const crossWrap = document.querySelector('.cross-wrap');
+  const on = () => window.worshipTheme === 'ocean';
+  const PIXEL_BUDGET = 1.6e6;      // 繪圖像素上限，4K 螢幕也不會太吃力
+  const MAX_RIPPLES = 3, RIPPLE_SECONDS = 7, FADE_MS = 1600;
+
+  const VERTEX = `#version 300 es
+const vec2 corners[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+void main() { gl_Position = vec4(corners[gl_VertexID], 0.0, 1.0); }`;
+
+  // 座標都以畫面高度為單位：x 以十字架為中心、y 以海平線為 0（往下為正）
+  const FRAGMENT = `#version 300 es
+precision highp float;
+uniform vec2 uResolution;
+uniform float uHorizon;      // 海平線位置（0 = 畫面頂端、1 = 底部）
+uniform float uTime;
+uniform float uGlow;         // 波光亮度（音樂律動時跟著起伏）
+uniform vec2 uRipples[${MAX_RIPPLES}];   // x = 半徑、y = 強度
+out vec4 fragColor;
+
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = p - i;
+  vec2 w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), w.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), w.x), w.y);
+}
+
+// 天空：up = 離海平線的高度，由下往上從暖光轉成深藍
+vec3 sky(float x, float up) {
+  vec3 c = mix(vec3(0.255, 0.470, 0.560), vec3(0.090, 0.235, 0.375), smoothstep(0.0, 0.20, up));
+  c = mix(c, vec3(0.022, 0.075, 0.165), smoothstep(0.12, 0.62, up));
+  x /= clamp(uResolution.x / uResolution.y, 0.42, 1.0);                       // 直式畫面較窄，暖光也跟著收窄，兩側保持藍色
+  float side = exp(-x * x * 2.2);
+  c += vec3(0.62, 0.34, 0.14) * side * exp(-up * 11.0) * 0.75;                 // 海平線的晨光
+  c += vec3(0.36, 0.22, 0.09) * exp(-(x * x * 3.0 + up * up * 7.0)) * 0.34;    // 十字架周圍的暖光
+  return c;
+}
+
+// 海浪高度：三層緩慢的湧浪；遠處的細浪逐層淡掉，避免閃爍
+float waves(vec2 p, float foot) {
+  float h = 0.0, amp = 1.0, freq = 0.75;
+  for (int i = 0; i < 4; i++) {
+    float keep = 1.0 - smoothstep(0.18, 0.55, freq * foot);
+    float t = uTime * (0.16 + 0.05 * float(i));
+    h += amp * keep * (noise(p * freq + vec2(t * 0.35, t)) + noise(p * freq * 1.13 + vec2(-t * 0.45, t * 0.7) + 17.0) - 1.0);
+    p = mat2(0.88, 0.47, -0.47, 0.88) * p;
+    amp *= 0.46; freq *= 2.05;
+  }
+  return h;
+}
+
+void main() {
+  float aspect = uResolution.x / uResolution.y;
+  vec2 uv = vec2(gl_FragCoord.x / uResolution.x, 1.0 - gl_FragCoord.y / uResolution.y);
+  float x = (uv.x - 0.5) * aspect;
+  float y = uv.y - uHorizon;
+  float px = 1.0 / uResolution.y;
+
+  // --- 天空與薄雲 ---
+  float up = max(-y, 0.0);
+  vec3 air = sky(x, up);
+  vec2 cp = vec2(x * 1.5 + uTime * 0.006, up * 8.5);
+  float cloud = noise(cp) * 0.55 + noise(cp * 2.1 + 5.2) * 0.3 + noise(cp * 4.3 + 9.7) * 0.15;
+  cloud = smoothstep(0.44, 0.86, cloud) * smoothstep(0.0, 0.05, up) * (1.0 - smoothstep(0.22, 0.6, up));
+  air = mix(air, air * 1.25 + vec3(0.085, 0.075, 0.070), cloud * 0.55);
+
+  // --- 海面 ---
+  float d = max(y, 0.0);
+  float depth = 1.0 / (d + 0.055);                   // 透視：越靠近海平線越遠
+  vec2 p = vec2(x * depth * 0.72, depth * 1.7);
+  float foot = depth * depth * 1.7 * px;             // 一個像素涵蓋的海面範圍
+  float e = max(0.03, foot * 0.7);
+  float h0 = waves(p, foot);
+  vec2 slope = vec2(waves(p + vec2(e, 0.0), foot) - h0, waves(p + vec2(0.0, e), foot) - h0) / e;
+  // 換經文時，從十字架腳下擴散開的一圈漣漪
+  float ring = 0.0;
+  float reach = length(vec2(x, d * 2.6));
+  for (int i = 0; i < ${MAX_RIPPLES}; i++) {
+    float q = (reach - uRipples[i].x) / (0.05 + uRipples[i].x * 0.12);
+    ring += uRipples[i].y * exp(-q * q) * cos(q * 3.2);
+  }
+  slope.y += ring * 0.9;
+
+  float near = smoothstep(0.0, 0.55, d);
+  float rough = mix(0.35, 1.0, smoothstep(0.0, 0.12, d));
+  float mirror = d * 0.85 + 0.02 + slope.y * 0.085 * rough;
+  vec3 reflected = sky(x + slope.x * 0.10 * rough, max(mirror, 0.0));
+  float fresnel = mix(0.92, 0.42, near) - slope.y * 0.10;
+  vec3 deep = mix(vec3(0.030, 0.150, 0.215), vec3(0.008, 0.052, 0.092), near);
+  vec3 sea = mix(deep, reflected, clamp(fresnel, 0.0, 1.0));
+  sea *= mix(1.0, 0.74, smoothstep(0.03, 0.14, d));      // 經文所在的水面稍微壓暗，字比較好讀
+
+  // 十字架的光在水面拉成一道長長的波光：遠處窄、近處寬，被波浪切成一片片
+  float width = 0.045 + d * 0.34;
+  float off = (x + slope.x * (0.035 + d * 0.16)) / width;
+  float path = exp(-off * off);
+  float facet = smoothstep(0.10, 1.15, slope.y * 0.85 + 0.30);
+  float glint = path * mix(0.75, facet * 1.15, smoothstep(0.0, 0.10, d)) * mix(1.0, 0.16, smoothstep(0.02, 0.42, d));
+  sea += vec3(1.0, 0.74, 0.40) * glint * 0.62 * uGlow;
+  sea += vec3(0.75, 0.80, 0.72) * max(ring, 0.0) * 0.16;
+
+  // 海平線有一層薄霧，讓天與海柔和相接
+  float haze = exp(-d * 34.0);
+  sea = mix(sea, sky(x, 0.0), haze * 0.55);
+
+  vec3 c = mix(air, sea, smoothstep(-px, px, y));
+  c += vec3(1.0, 0.80, 0.52) * exp(-abs(y) * 260.0) * exp(-x * x * 5.0) * 0.22 * uGlow;
+  c *= 1.0 - 0.30 * smoothstep(0.45, 1.15, length(vec2(x / max(aspect, 1.0) * 1.35, uv.y - 0.5)) * 1.25);
+  c += (hash(gl_FragCoord.xy + 0.5) - 0.5) / 255.0;    // 細微雜訊，避免漸層出現色帶
+  fragColor = vec4(c, 1.0);
+}`;
+
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false });
+  if (!gl) { canvas.hidden = true; return; }     // 不支援 WebGL2 時，仍會顯示 CSS 的靜態海天漸層
+  function compile(type, src) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) { console.error(gl.getShaderInfoLog(sh)); return null; }
+    return sh;
+  }
+  let program = null, vao = null, u = {};
+  function build() {
+    const vs = compile(gl.VERTEX_SHADER, VERTEX), fs = compile(gl.FRAGMENT_SHADER, FRAGMENT);
+    if (!vs || !fs) return false;
+    program = gl.createProgram();
+    gl.attachShader(program, vs); gl.attachShader(program, fs); gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
+    u = {};
+    ['uResolution', 'uHorizon', 'uTime', 'uGlow', 'uRipples'].forEach(n => { u[n] = gl.getUniformLocation(program, n); });
+    vao = gl.createVertexArray();
+    return true;
+  }
+  if (!build()) { canvas.hidden = true; return; }
+
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const ripples = [], packed = new Float32Array(MAX_RIPPLES * 2);
+  let raf = 0, last = 0, time = 40, glow = 1, horizon = 0.5, offAt = 0;
+
+  function resize() {
+    const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+    const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(PIXEL_BUDGET / (w * h))) * window.worshipRenderScale();
+    canvas.width = Math.max(1, Math.round(w * ratio));
+    canvas.height = Math.max(1, Math.round(h * ratio));
+    horizon = (crossWrap.offsetTop + crossWrap.offsetHeight) / h + 0.012;    // 海平線就在十字架腳下
+    if (on()) { render(); wake(); }
+  }
+  function render() {
+    packed.fill(0);
+    ripples.forEach((r, i) => {
+      const t = r.age / RIPPLE_SECONDS;
+      packed[i * 2] = 0.03 + r.age * 0.2;
+      packed[i * 2 + 1] = Math.min(1, r.age / 0.5) * (1 - t) * (1 - t);
+    });
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.useProgram(program);
+    gl.bindVertexArray(vao);
+    gl.uniform2f(u.uResolution, canvas.width, canvas.height);
+    gl.uniform1f(u.uHorizon, horizon);
+    gl.uniform1f(u.uTime, time);
+    gl.uniform1f(u.uGlow, glow);
+    gl.uniform2fv(u.uRipples, packed);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  function frame(now) {
+    raf = 0;
+    if (document.hidden) return;
+    if (!on() && now > offAt) { last = 0; return; }      // 切走主題後，淡出完才停止繪製
+    const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
+    last = now;
+    if (!reduce) time += dt;
+    // 音樂律動：波光隨音量緩緩變亮，海浪速度不變，維持平靜
+    const AR = window.worshipAudioReact && window.worshipAudioReact();
+    const target = AR ? 0.75 + AR.level * 1.1 : 1;
+    glow += (target - glow) * (1 - Math.exp(-dt / 0.35));
+    for (let i = ripples.length - 1; i >= 0; i--) { ripples[i].age += dt; if (ripples[i].age >= RIPPLE_SECONDS) ripples.splice(i, 1); }
+    render();
+    if (!reduce || AR || !on()) raf = requestAnimationFrame(frame); else last = 0;
+  }
+  const wake = () => { if (!raf && !document.hidden) raf = requestAnimationFrame(frame); };
+
+  // 提供給換經文使用：從十字架腳下送出一圈漣漪
+  window.worshipOceanRipple = () => {
+    if (reduce || !on()) return;
+    ripples.push({ age: 0 });
+    if (ripples.length > MAX_RIPPLES) ripples.shift();
+    wake();
+  };
+
+  window.addEventListener('worship-theme', () => { offAt = performance.now() + FADE_MS; wake(); });
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; });
+  canvas.addEventListener('webglcontextrestored', () => { if (build()) resize(); });
+  document.addEventListener('visibilitychange', () => { last = 0; if (on()) wake(); });
+  window.addEventListener('resize', resize);
+  window.addEventListener('worship-density', resize);   // 粒子數量改變時重設解析度
   resize();
 })();
 </script>
