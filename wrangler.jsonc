@@ -1,0 +1,9 @@
+{
+  // Cloudflare Workers 靜態網站設定：沒有伺服器程式，只提供靜態檔案。
+  // 要公開哪些檔案由 .assetsignore 決定。
+  "name": "worship-web",
+  "compatibility_date": "2026-12-29",
+  "assets": {
+    "directory": "."
+  }
+}
