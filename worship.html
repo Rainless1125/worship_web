@@ -80,12 +80,14 @@
     pointer-events: none;
   }
   /* 十字架區塊：靠上方置中 */
+  /* 十字架寬度：螢幕較矮時（例如手機橫放）跟著縮小，留空間給經文 */
+  :root { --cross-w: min(28vw, 27vh, 200px); }
   .cross-wrap {
     position: absolute;
     top: 12vh;
     left: 50%;
     transform: translateX(-50%);
-    width: min(28vw, 200px);
+    width: var(--cross-w);
     aspect-ratio: 3 / 4;
     z-index: 2;
     display: flex;
@@ -168,7 +170,7 @@
   .verse {
     position: absolute;
     left: 50%;
-    top: calc(12vh + min(28vw, 200px) * 4 / 3 + 7vh);
+    top: calc(12vh + var(--cross-w) * 4 / 3 + 7vh);
     transform: translateX(-50%);
     width: min(88vw, 760px);
     z-index: 3;
@@ -192,7 +194,7 @@
     filter: blur(0);
   }
   .verse-text {
-    font-size: calc(clamp(18px, 2.3vw, 28px) * var(--verse-scale, 1));
+    font-size: calc(clamp(18px, 2.3vw, 28px) * var(--verse-scale, 1) * var(--verse-fit, 1));
     font-weight: 400;
     line-height: 1.9;
     letter-spacing: 0.08em;
@@ -209,7 +211,7 @@
   }
   .verse-ref {
     margin-top: 1.1em;
-    font-size: calc(clamp(14px, 1.5vw, 18px) * var(--verse-scale, 1));
+    font-size: calc(clamp(14px, 1.5vw, 18px) * var(--verse-scale, 1) * var(--verse-fit, 1));
     font-weight: 600;
     letter-spacing: 0.2em;
     color: #ffd36a;
@@ -771,6 +773,8 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
     document.documentElement.style.setProperty('--verse-font', f[2]);
   };
   applyFx(); applyScale(); applyFont();
+  // 字體大小或字型改變後，請經文重新配合畫面；回傳是否有自動縮小
+  const refit = () => !!(window.worshipVerseFit && window.worshipVerseFit() < 1);
 
   const toast = msg => window.worshipToast && window.worshipToast(msg);
 
@@ -779,7 +783,7 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
     const next = Math.round((scale + dir * STEP) * 10) / 10;
     if (next < MIN || next > MAX) { toast(dir > 0 ? '已是最大字體' : '已是最小字體'); return; }
     scale = next; applyScale(); save();
-    toast('經文字體 ' + Math.round(scale * 100) + '%');
+    toast('經文字體 ' + Math.round(scale * 100) + '%' + (refit() ? '（已配合畫面縮小）' : ''));
   }
   document.getElementById('fontUp').addEventListener('click', () => changeFont(1));
   document.getElementById('fontDown').addEventListener('click', () => changeFont(-1));
@@ -938,7 +942,7 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
   backRow.hidden = true;
   const fontRows = FONTS.map(([key, name, css]) => {
     const r = row({ text: name, role: 'menuitemradio', cls: 'mm-font', checked: key === font, onClick: () => {
-      font = key; applyFont(); save(); refresh();
+      font = key; applyFont(); refit(); save(); refresh();
       toast('經文字體：' + name);
     } });
     r.querySelector('.mm-text').style.fontFamily = css + ', serif';
@@ -1846,6 +1850,20 @@ void main() {
     }
   }
 
+  // 經文太長、放不進畫面時自動縮小字體，讓經文與出處都完整顯示（只影響目前這則，不改使用者設定的大小）
+  const FIT_MIN = 0.3;
+  function fitVerse() {
+    const limit = window.innerHeight * 0.96;
+    let fit = 1;
+    const apply = () => box.style.setProperty('--verse-fit', fit.toFixed(2));
+    apply();
+    while (fit > FIT_MIN && box.offsetTop + box.offsetHeight > limit) { fit -= 0.02; apply(); }
+    return fit;
+  }
+  window.worshipVerseFit = fitVerse;
+  window.addEventListener('resize', fitVerse);
+  if (document.fonts) document.fonts.addEventListener('loadingdone', fitVerse);   // 網路字型載入後寬度會變
+
   // 依經文長短決定停留時間：標準約 8～20 秒，再乘上設定的「經文停留時間」倍率
   const holdMult = () => Math.min(3, Math.max(0.5, (window.worshipFx && window.worshipFx.verseHold) || 1));
   const holdTime = t => Math.min(20000, 8000 + t.length * 120) * holdMult();
@@ -1856,6 +1874,7 @@ void main() {
     const v = VERSES[idx];
     renderPhrases(v.text);
     refEl.textContent = v.ref;
+    fitVerse();
     box.classList.remove('quick');
     box.classList.add('show');
     shownAt = performance.now();
