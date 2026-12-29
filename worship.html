@@ -1896,7 +1896,8 @@ void main() {
     const visible = box.classList.contains('show');
     box.classList.toggle('quick', quick);
     box.classList.remove('show');
-    swapTimer = setTimeout(() => display(target), visible ? (quick ? 650 : FADE + 600) : 0);
+    if (visible) swapTimer = setTimeout(() => display(target), quick ? 650 : FADE + 600);
+    else display(target);
   }
 
   const toast = msg => window.worshipToast && window.worshipToast(msg);
