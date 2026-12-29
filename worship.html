@@ -80,12 +80,14 @@
     pointer-events: none;
   }
   /* 十字架區塊：靠上方置中 */
+  /* 十字架寬度：螢幕較矮時（例如手機橫放）跟著縮小，留空間給經文 */
+  :root { --cross-w: min(28vw, 27vh, 200px); }
   .cross-wrap {
     position: absolute;
     top: 12vh;
     left: 50%;
     transform: translateX(-50%);
-    width: min(28vw, 200px);
+    width: var(--cross-w);
     aspect-ratio: 3 / 4;
     z-index: 2;
     display: flex;
@@ -168,7 +170,7 @@
   .verse {
     position: absolute;
     left: 50%;
-    top: calc(12vh + min(28vw, 200px) * 4 / 3 + 7vh);
+    top: calc(12vh + var(--cross-w) * 4 / 3 + 7vh);
     transform: translateX(-50%);
     width: min(88vw, 760px);
     z-index: 3;
@@ -192,7 +194,7 @@
     filter: blur(0);
   }
   .verse-text {
-    font-size: calc(clamp(18px, 2.3vw, 28px) * var(--verse-scale, 1));
+    font-size: calc(clamp(18px, 2.3vw, 28px) * var(--verse-scale, 1) * var(--verse-fit, 1));
     font-weight: 400;
     line-height: 1.9;
     letter-spacing: 0.08em;
@@ -209,7 +211,7 @@
   }
   .verse-ref {
     margin-top: 1.1em;
-    font-size: calc(clamp(14px, 1.5vw, 18px) * var(--verse-scale, 1));
+    font-size: calc(clamp(14px, 1.5vw, 18px) * var(--verse-scale, 1) * var(--verse-fit, 1));
     font-weight: 600;
     letter-spacing: 0.2em;
     color: #ffd36a;
@@ -771,6 +773,8 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
     document.documentElement.style.setProperty('--verse-font', f[2]);
   };
   applyFx(); applyScale(); applyFont();
+  // 字體大小或字型改變後，請經文重新配合畫面；回傳是否有自動縮小
+  const refit = () => !!(window.worshipVerseFit && window.worshipVerseFit() < 1);
 
   const toast = msg => window.worshipToast && window.worshipToast(msg);
 
@@ -779,7 +783,7 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
     const next = Math.round((scale + dir * STEP) * 10) / 10;
     if (next < MIN || next > MAX) { toast(dir > 0 ? '已是最大字體' : '已是最小字體'); return; }
     scale = next; applyScale(); save();
-    toast('經文字體 ' + Math.round(scale * 100) + '%');
+    toast('經文字體 ' + Math.round(scale * 100) + '%' + (refit() ? '（已配合畫面縮小）' : ''));
   }
   document.getElementById('fontUp').addEventListener('click', () => changeFont(1));
   document.getElementById('fontDown').addEventListener('click', () => changeFont(-1));
@@ -938,7 +942,7 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
   backRow.hidden = true;
   const fontRows = FONTS.map(([key, name, css]) => {
     const r = row({ text: name, role: 'menuitemradio', cls: 'mm-font', checked: key === font, onClick: () => {
-      font = key; applyFont(); save(); refresh();
+      font = key; applyFont(); refit(); save(); refresh();
       toast('經文字體：' + name);
     } });
     r.querySelector('.mm-text').style.fontFamily = css + ', serif';
@@ -1807,7 +1811,8 @@ void main() {
   const KEY = 'worship-verse';
   let shuffle = false;
   try { shuffle = !!JSON.parse(localStorage.getItem(KEY) || '{}').shuffle; } catch (e) {}
-  // 隨機模式：洗牌後依序播完一輪再重洗，同一輪不重複、換輪時也不會連續同一則
+  // 播放清單 order 與目前位置 pos。隨機模式同一輪不重複、換輪時也不會連續同一則；
+  // 播完一輪就在後面接上新洗的一輪，前面播過的保留著，按「上一則」才能照原順序往回
   let order = [], pos = -1, current = -1;
   function buildOrder() {
     const idx = VERSES.map((_, n) => n);
@@ -1818,11 +1823,19 @@ void main() {
     return idx;
   }
   function nextIndex() {
-    if (!order.length || pos >= order.length - 1) {
-      if (!shuffle && order.length) { pos = 0; return order[0]; }   // 依序：播完回到第 1 則
-      order = buildOrder(); pos = 0; return order[0];
+    if (pos >= order.length - 1) {
+      if (shuffle || !order.length) order = order.concat(buildOrder());
+      else pos = -1;                                   // 依序：播完回到第 1 則
     }
     return order[++pos];
+  }
+  // 上一則：依序模式在第 1 則時回到最後一則；隨機模式已退到最早播過的那則時回傳 -1
+  function prevIndex() {
+    if (pos > 0) return order[--pos];
+    if (shuffle) return -1;
+    if (!order.length) order = buildOrder();
+    pos = order.length - 1;
+    return order[pos];
   }
 
   // 把經文依標點切成語句，讓換行只發生在標點之後，不會在詞句中間斷開
@@ -1837,6 +1850,20 @@ void main() {
     }
   }
 
+  // 經文太長、放不進畫面時自動縮小字體，讓經文與出處都完整顯示（只影響目前這則，不改使用者設定的大小）
+  const FIT_MIN = 0.3;
+  function fitVerse() {
+    const limit = window.innerHeight * 0.96;
+    let fit = 1;
+    const apply = () => box.style.setProperty('--verse-fit', fit.toFixed(2));
+    apply();
+    while (fit > FIT_MIN && box.offsetTop + box.offsetHeight > limit) { fit -= 0.02; apply(); }
+    return fit;
+  }
+  window.worshipVerseFit = fitVerse;
+  window.addEventListener('resize', fitVerse);
+  if (document.fonts) document.fonts.addEventListener('loadingdone', fitVerse);   // 網路字型載入後寬度會變
+
   // 依經文長短決定停留時間：標準約 8～20 秒，再乘上設定的「經文停留時間」倍率
   const holdMult = () => Math.min(3, Math.max(0.5, (window.worshipFx && window.worshipFx.verseHold) || 1));
   const holdTime = t => Math.min(20000, 8000 + t.length * 120) * holdMult();
@@ -1847,6 +1874,7 @@ void main() {
     const v = VERSES[idx];
     renderPhrases(v.text);
     refEl.textContent = v.ref;
+    fitVerse();
     box.classList.remove('quick');
     box.classList.add('show');
     shownAt = performance.now();
@@ -1860,13 +1888,16 @@ void main() {
     clearTimeout(holdTimer);
     holdTimer = setTimeout(() => advance(false), Math.max(2000, remain));
   });
-  // 換到下一則；quick = 使用者手動按的，用較快的淡出
-  function advance(quick) {
+  // 換到下一則（或指定的 target）；quick = 使用者手動按的，用較快的淡出
+  // 目標在按下時就決定，連按幾下就會跳幾則
+  function advance(quick, target = nextIndex()) {
+    current = target;
     clearTimeout(holdTimer); clearTimeout(swapTimer);
     const visible = box.classList.contains('show');
     box.classList.toggle('quick', quick);
     box.classList.remove('show');
-    swapTimer = setTimeout(() => display(nextIndex()), visible ? (quick ? 650 : FADE + 600) : 0);
+    if (visible) swapTimer = setTimeout(() => display(target), quick ? 650 : FADE + 600);
+    else display(target);
   }
 
   const toast = msg => window.worshipToast && window.worshipToast(msg);
@@ -1880,20 +1911,24 @@ void main() {
   function setShuffle(on) {
     shuffle = on;
     try { const v = JSON.parse(localStorage.getItem(KEY) || '{}'); v.shuffle = shuffle; localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {}   // 與「隱藏經文」設定合併儲存
-    // 依新模式重排：依序模式從目前這則接著往下；隨機模式重新洗牌
+    // 依新模式重排：依序模式從目前這則接著往下；隨機模式重新洗牌，並把目前這則放在最前面
     order = buildOrder();
-    pos = shuffle ? -1 : Math.max(0, order.indexOf(current));
-    if (shuffle) { order = buildOrder(); pos = -1; }
+    if (shuffle && current >= 0) order = [current, ...order.filter(n => n !== current)];
+    pos = order.indexOf(current);
     renderShuffle();
     toast(shuffle ? '🔀 隨機播放經文' : '依序播放經文');
   }
-  // 手動換下一則時，銀河星空同時往前曲速推進
-  // 手動換下一則時：銀河星空曲速推進＋天降光束送出光波＋光點粒子漣漪
-  const nextVerse = () => {
-    advance(true);
+  // 手動換經文時：銀河星空曲速推進＋天降光束送出光波＋光點粒子漣漪
+  const changeVerse = target => {
+    advance(true, target);
     window.worshipGalaxyWarp && window.worshipGalaxyWarp();
     window.worshipLightRaysPulse && window.worshipLightRaysPulse();
     window.worshipParticlesBurst && window.worshipParticlesBurst();
+  };
+  const nextVerse = () => changeVerse(nextIndex());
+  const prevVerse = () => {
+    const target = prevIndex();
+    if (target < 0) toast('前面沒有播過的經文了'); else changeVerse(target);
   };
   nextBtn.addEventListener('click', nextVerse);
   shuffleBtn.addEventListener('click', () => setShuffle(!shuffle));
@@ -1924,8 +1959,20 @@ void main() {
     if (e.key === 's' || e.key === 'S') setShuffle(!shuffle);
     if (e.key === 'h' || e.key === 'H') setHidden(!hidden);
   });
+  // 簡報筆與方向鍵：PageDown／→ 下一則、PageUp／← 上一則（按住不放只算一次）
+  // 用鍵盤操作 Dock 時，左右鍵仍是在圖示間移動
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.target.closest('.mac-menu')) return;
+    const arrow = e.key === 'ArrowRight' || e.key === 'ArrowLeft';
+    if (arrow && e.target.closest('.dock')) return;
+    if (!arrow && e.key !== 'PageDown' && e.key !== 'PageUp') return;
+    e.preventDefault();
+    e.worshipRemote = true;      // 換經文時不叫出 Dock 與游標，投影畫面保持乾淨
+    if (e.repeat) return;
+    if (e.key === 'PageDown' || e.key === 'ArrowRight') nextVerse(); else prevVerse();
+  });
   renderShuffle();
-  setTimeout(() => display(nextIndex()), 1200);
+  swapTimer = setTimeout(() => advance(false), 1200);
 })();
 </script>
 
@@ -2047,7 +2094,8 @@ void main() {
 
   // 3 秒沒動作就隱藏按鈕與游標，讓畫面更沉浸
   let timer;
-  function wake() {
+  function wake(e) {
+    if (e && e.worshipRemote) return;
     document.body.classList.remove('idle');
     clearTimeout(timer);
     timer = setTimeout(() => {
@@ -2409,7 +2457,8 @@ void main() {
 
   children.forEach(el => {
     if (!el.classList.contains('dock-item')) return;
-    el.addEventListener('click', () => hop(el));
+    // 用滑鼠或觸控點完就放開焦點，之後左右鍵才會是換經文
+    el.addEventListener('click', e => { hop(el); if (e.detail > 0) el.blur(); });
     el.addEventListener('focus', () => { if (el.matches(':focus-visible')) { focused = el; wake(); } });
     el.addEventListener('blur', () => { focused = null; wake(); });
   });
