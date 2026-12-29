@@ -1,7 +1,7 @@
 ## Light of the World｜世界的光
 
 <p align="center">
-  <a href="https://rainless1125.github.io/worship_web/"><img src="docs/intro.gif" alt="Light of the World 介紹影片：十字架誕生、100 則經文、沉浸式光影特效、隨音樂律動、一鍵掌控、8 種字體、電腦與手機皆可用" width="440"></a>
+  <a href="https://worship.rainless1125.com/"><img src="docs/intro.gif" alt="Light of the World 介紹影片：十字架誕生、100 則經文、沉浸式光影特效、隨音樂律動、一鍵掌控、8 種字體、電腦與手機皆可用" width="440"></a>
   <br>
   <a href="docs/intro.mp4">▶ 觀看有配樂的完整版（MP4，48 秒）</a>
 </p>
@@ -12,7 +12,9 @@
 
 ### 線上網址
 
-👉 **https://rainless1125.github.io/worship_web/**
+👉 **https://worship.rainless1125.com/**
+
+備用網址（GitHub Pages）：https://rainless1125.github.io/worship_web/
 
 手機或電腦用瀏覽器直接打開即可；手機可「加入主畫面」當作 App 使用。
 
@@ -39,6 +41,7 @@
 - `index.html`：自動跳轉到 `worship.html`
 - `icons/`：網站圖示（`logo.svg` 為原始向量檔）
 - `docs/intro.gif`、`docs/intro.mp4`：介紹影片（GIF 無聲；MP4 含配樂）
+- `wrangler.jsonc`、`.assetsignore`：Cloudflare 部署設定；網頁新增檔案時，要在 `.assetsignore` 加上才會公開
 
 ### 備註
 
