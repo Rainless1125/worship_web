@@ -1969,11 +1969,11 @@ void main() {
     renderShuffle();
     toast(shuffle ? '🔀 隨機播放經文' : '依序播放經文');
   }
-  // 手動換經文時：銀河星空曲速推進（海洋主題則是水面漣漪）＋天降光束送出光波＋光點粒子漣漪
+  // 手動換經文時：銀河星空曲速推進（海洋主題則是光隨湧浪推向岸邊）＋天降光束送出光波＋光點粒子漣漪
   const changeVerse = target => {
     advance(true, target);
     window.worshipGalaxyWarp && window.worshipGalaxyWarp();
-    window.worshipOceanRipple && window.worshipOceanRipple();
+    window.worshipOceanSwell && window.worshipOceanSwell();
     window.worshipLightRaysPulse && window.worshipLightRaysPulse();
     window.worshipParticlesBurst && window.worshipParticlesBurst();
   };
@@ -2891,7 +2891,7 @@ void main() {
   const crossWrap = document.querySelector('.cross-wrap');
   const on = () => window.worshipTheme === 'ocean';
   const PIXEL_BUDGET = 2.1e6;      // 繪圖像素上限（約 1080p），4K 螢幕也不會太吃力
-  const MAX_RIPPLES = 3, RIPPLE_SECONDS = 7, FADE_MS = 1600;
+  const MAX_SWELLS = 3, SWELL_SECONDS = 4.6, FADE_MS = 1600;
 
   const VERTEX = `#version 300 es
 const vec2 corners[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
@@ -2905,7 +2905,8 @@ uniform vec2 uResolution;
 uniform float uHorizon;      // 海平線位置（0 = 畫面頂端、1 = 底部）
 uniform float uTime;
 uniform float uGlow;         // 波光亮度（音樂律動時跟著起伏）
-uniform vec2 uRipples[${MAX_RIPPLES}];   // x = 半徑、y = 強度
+uniform vec2 uSwells[${MAX_SWELLS}];     // 換經文的光浪：x = 前緣離海平線多遠、y = 強度
+uniform float uSurge;        // 換經文時十字架的光亮起來的程度
 uniform vec4 uWaves[${WAVES}];           // 每道波浪：方向與波數 k（xy）、角頻率、斜率
 uniform vec2 uPhase[${WAVES}];           // x = 起始相位、y = 波數大小
 out vec4 fragColor;
@@ -2983,15 +2984,18 @@ void main() {
       q -= dir * (bend * s / k * keep * 1.4);               // 大浪帶動小浪，紋理才不會規則重複
       lost += 0.5 * s * s * (1.0 - keep * keep);
     }
-    // 換經文時，從十字架腳下散開的一圈漣漪
-    float ring = 0.0;
-    float reach = length(vec2(x, d * 2.6));
-    for (int i = 0; i < ${MAX_RIPPLES}; i++) {
-      float r = (reach - uRipples[i].x) / (0.05 + uRipples[i].x * 0.12);
-      ring += uRipples[i].y * exp(-r * r) * cos(r * 3.2);
+    // 換經文時，十字架的光隨一道緩緩的湧浪從海平線推向岸邊
+    float tide = 0.0, lift = 0.0;
+    for (int i = 0; i < ${MAX_SWELLS}; i++) {
+      float front = uSwells[i].x;
+      float bow = x * x * (0.10 + front * 0.22) + (gust - 0.5) * front * 0.30;     // 浪頭微彎、參差，不會是一條直線
+      float g = (d + bow - front) / (0.030 + front * 0.30);
+      float body = g > 0.0 ? exp(-g * g * 5.0) : exp(-g * g * 0.9);                // 前緣較清楚，後面拖著長長的餘光
+      tide += uSwells[i].y * body;
+      lift += uSwells[i].y * exp(-g * g * 4.0) * g;
     }
-    ring *= smoothstep(0.0, 0.16, d);
-    slope.y -= ring * 0.022;
+    tide = min(tide, 1.15);                                 // 連續換經文時光不會疊得過亮
+    slope.y += clamp(lift, -0.7, 0.7) * 0.075;
 
     vec3 view = normalize(vec3(x, -d, FOCAL));
     vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
@@ -3004,6 +3008,7 @@ void main() {
 
     vec3 deep = vec3(0.012, 0.068, 0.106);
     deep += vec3(0.014, 0.078, 0.086) * clamp(height * 2.4 + 0.40, 0.0, 1.0);   // 光透過波峰，帶一點藍綠
+    deep += vec3(0.016, 0.075, 0.080) * tide;                                    // 湧浪經過時，水色透亮一點
     deep *= 1.0 + clamp(slope.y * 3.2 - slope.x * 1.2, -0.55, 1.1);              // 迎光與背光的波面深淺不同，近處才有起伏
     vec3 mirror = sky(seen.x, seen.y);
     c = mix(deep, mirror, fresnel);
@@ -3022,11 +3027,20 @@ void main() {
     vec2 gap = seen - vec2(0.0, 0.17);
     float spark = exp(-0.5 * dot(gap * gap, 1.0 / tight)) * sqrt(0.010 * 0.022 / sqrt(tight.x * tight.y));
     c += vec3(1.0, 0.88, 0.66) * spark * (0.15 + 0.85 * fresnel) * 1.5 * calm * uGlow;
-    c += vec3(0.50, 0.56, 0.52) * max(ring, 0.0) * 0.018;
+    // 光浪經過的地方，兩側的波面也跟著閃起來
+    if (tide > 0.002) {
+      vec2 wide = vec2(0.115, 0.0050) + vec2(1.6, 4.0) * lost;
+      vec2 off = seen - vec2(0.0, 0.150 + rough * 0.5);
+      float flare = exp(-0.5 * dot(off * off, 1.0 / wide));
+      c += vec3(1.0, 0.74, 0.40) * flare * tide * (0.26 + 0.74 * fresnel) * mix(0.16, 1.05, smoothstep(0.04, aspect > 1.0 ? 0.27 : 0.39, d));   // 遠處含蓄，越近越閃
+    }
 
     // 遠方的海面隱入空氣裡，和天空柔和相接
     c = mix(c, sky(x, 0.0), exp(-d * 42.0) * 0.60);
   }
+  // 光浪出發前，十字架腳下的海平線先亮起來
+  float sx = x / clamp(aspect, 0.42, 1.0);
+  c += vec3(1.0, 0.70, 0.36) * uSurge * exp(-sx * sx * 5.0) * (y < 0.0 ? exp(y * 9.0) * 0.11 : exp(-y * 30.0) * 0.11);
   c += vec3(1.0, 0.80, 0.52) * exp(-abs(y) * 260.0) * exp(-x * x * 5.0) * 0.20 * uGlow;
   c *= 1.0 - 0.30 * smoothstep(0.45, 1.15, length(vec2(x / max(aspect, 1.0) * 1.35, uv.y - 0.5)) * 1.25);
   c = c / (1.0 + max(max(c.r, max(c.g, c.b)) - 0.75, 0.0));      // 最亮的地方柔和收住，不會死白
@@ -3061,14 +3075,14 @@ void main() {
     gl.attachShader(program, vs); gl.attachShader(program, fs); gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
     u = {};
-    ['uResolution', 'uHorizon', 'uTime', 'uGlow', 'uRipples', 'uWaves', 'uPhase'].forEach(n => { u[n] = gl.getUniformLocation(program, n); });
+    ['uResolution', 'uHorizon', 'uTime', 'uGlow', 'uSwells', 'uSurge', 'uWaves', 'uPhase'].forEach(n => { u[n] = gl.getUniformLocation(program, n); });
     vao = gl.createVertexArray();
     return true;
   }
   if (!build()) { canvas.hidden = true; return; }
 
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const ripples = [], packed = new Float32Array(MAX_RIPPLES * 2);
+  const swells = [], packed = new Float32Array(MAX_SWELLS * 2);
   let raf = 0, last = 0, time = 40, glow = 1, horizon = 0.5, offAt = 0;
 
   function resize() {
@@ -3079,12 +3093,15 @@ void main() {
     horizon = (crossWrap.offsetTop + crossWrap.offsetHeight) / h + 0.012;    // 海平線就在十字架腳下
     if (on()) { render(); wake(); }
   }
+  const smooth = v => { const t = Math.min(1, Math.max(0, v)); return t * t * (3 - 2 * t); };
   function render() {
     packed.fill(0);
-    ripples.forEach((r, i) => {
-      const t = r.age / RIPPLE_SECONDS;
-      packed[i * 2] = 0.03 + r.age * 0.2;
-      packed[i * 2 + 1] = Math.min(1, r.age / 0.5) * (1 - t) * (1 - t);
+    let surge = 0;
+    swells.forEach((s, i) => {
+      const t = s.age / SWELL_SECONDS;
+      packed[i * 2] = (1.12 - horizon) * Math.pow(t, 1.45);            // 越靠近岸邊，看起來推進得越快
+      packed[i * 2 + 1] = smooth(s.age / 0.5) * (1 - smooth((t - 0.58) / 0.42));
+      surge = Math.max(surge, smooth(s.age / 0.45) * (1 - smooth((s.age - 0.45) / 2.6)));
     });
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.useProgram(program);
@@ -3093,7 +3110,8 @@ void main() {
     gl.uniform1f(u.uHorizon, horizon);
     gl.uniform1f(u.uTime, time);
     gl.uniform1f(u.uGlow, glow);
-    gl.uniform2fv(u.uRipples, packed);
+    gl.uniform2fv(u.uSwells, packed);
+    gl.uniform1f(u.uSurge, surge);
     gl.uniform4fv(u.uWaves, waveData);
     gl.uniform2fv(u.uPhase, phaseData);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -3109,17 +3127,17 @@ void main() {
     const AR = window.worshipAudioReact && window.worshipAudioReact();
     const target = AR ? 0.75 + AR.level * 1.1 : 1;
     glow += (target - glow) * (1 - Math.exp(-dt / 0.35));
-    for (let i = ripples.length - 1; i >= 0; i--) { ripples[i].age += dt; if (ripples[i].age >= RIPPLE_SECONDS) ripples.splice(i, 1); }
+    for (let i = swells.length - 1; i >= 0; i--) { swells[i].age += dt; if (swells[i].age >= SWELL_SECONDS) swells.splice(i, 1); }
     render();
     if (!reduce || AR || !on()) raf = requestAnimationFrame(frame); else last = 0;
   }
   const wake = () => { if (!raf && !document.hidden) raf = requestAnimationFrame(frame); };
 
-  // 提供給換經文使用：從十字架腳下送出一圈漣漪
-  window.worshipOceanRipple = () => {
+  // 提供給換經文使用：十字架的光隨一道湧浪推向岸邊
+  window.worshipOceanSwell = () => {
     if (reduce || !on()) return;
-    ripples.push({ age: 0 });
-    if (ripples.length > MAX_RIPPLES) ripples.shift();
+    swells.push({ age: 0 });
+    if (swells.length > MAX_SWELLS) swells.shift();
     wake();
   };
 
