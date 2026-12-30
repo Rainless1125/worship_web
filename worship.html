@@ -24,6 +24,7 @@
     width: 100%; height: 100%;
     background: #000;
     overflow: hidden;
+    overscroll-behavior: none;     /* 左右滑動換經文時，不觸發瀏覽器的上一頁／下一頁 */
   }
   /* 平靜海洋（WebGL）；背景漸層是不支援 WebGL2 時的靜態備援 */
   .ocean {
@@ -103,10 +104,14 @@
   }
   /* 十字架區塊：靠上方置中 */
   /* 十字架寬度：螢幕較矮時（例如手機橫放）跟著縮小，留空間給經文 */
-  :root { --cross-w: min(28vw, 27vh, 200px); }
+  :root { --cross-w: min(28vw, 27vh, 200px); --cross-top: 12vh; --verse-gap: 7vh; --dock-bottom: 12px; }
+  /* 手機橫放等很矮的畫面：十字架縮小上移、功能列貼近底部，空間留給經文 */
+  @media (max-height: 500px) {
+    :root { --cross-w: min(28vw, 22vh, 200px); --cross-top: 6vh; --verse-gap: 4vh; --dock-bottom: 6px; }
+  }
   .cross-wrap {
     position: absolute;
-    top: 12vh;
+    top: var(--cross-top);
     left: 50%;
     transform: translateX(-50%);
     width: var(--cross-w);
@@ -192,7 +197,7 @@
   .verse {
     position: absolute;
     left: 50%;
-    top: calc(12vh + var(--cross-w) * 4 / 3 + 7vh);
+    top: calc(var(--cross-top) + var(--cross-w) * 4 / 3 + var(--verse-gap));
     transform: translateX(-50%);
     width: min(88vw, 760px);
     z-index: 3;
@@ -279,7 +284,7 @@
 
     position: fixed;
     left: 50%;
-    bottom: 12px;
+    bottom: var(--dock-bottom);
     transform: translateX(-50%);
     z-index: 10;
     display: flex;
@@ -464,11 +469,11 @@
   .wake-btn .icon-off { display: none; }
   .wake-btn.off .icon-on { display: none; }
   .wake-btn.off .icon-off { display: block; }
-  /* 狀態提示 */
+  /* 狀態提示：放在畫面頂端，不蓋住經文 */
   .toast {
     position: fixed;
-    left: 50%; bottom: 112px;
-    transform: translate(-50%, 10px);
+    left: 50%; top: calc(max(10px, 4vh) + env(safe-area-inset-top, 0px));
+    transform: translate(-50%, -10px);
     z-index: 11;
     padding: 10px 18px;
     border-radius: 999px;
@@ -497,6 +502,8 @@
             backdrop-filter: blur(10px);
   }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  /* 瀏覽器的分享視窗會蓋住畫面上半部，這時操作說明改放下方才看得到 */
+  .audio-pending .toast { top: auto; bottom: 112px; }
   /* ===== macOS 玻璃選單（設定） ===== */
   .mac-menu {
     --menu-bg: rgba(40, 37, 47, 0.82);
@@ -665,9 +672,6 @@
     width: 1px; height: 1px;
     opacity: 0.01;
     pointer-events: none;
-  }
-  @media (max-width: 420px) {
-    .toast { bottom: 104px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .halo, .cross, .breath-glow, .horizon { animation: none; }
@@ -866,7 +870,7 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
   function changeFont(dir) {
     const next = Math.round((scale + dir * STEP) * 10) / 10;
     if (next < MIN || next > MAX) { toast(dir > 0 ? '已是最大字體' : '已是最小字體'); return; }
-    scale = next; applyScale(); save(); renderLimits();
+    scale = next; applyScale(); save(); refresh();
     toast('經文字體 ' + Math.round(scale * 100) + '%' + (refit() ? '（已配合畫面縮小）' : ''));
   }
   // 字體已到最大／最小時，對應的按鈕與選單項目變淡（仍可點，會提示原因）
@@ -1087,7 +1091,9 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
     menu.style.transformOrigin = tail + 'px ' + (h + 9) + 'px';
   }
 
+  let byKeyboard = false;      // 選單是否用鍵盤打開；是的話關閉後焦點才回到設定按鈕
   function openMenu(keyboard) {
+    byKeyboard = keyboard;
     refresh();
     menu.style.transition = 'none'; menu.classList.remove('open'); placeMain();
     void menu.offsetWidth; menu.style.transition = '';
@@ -1101,7 +1107,9 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
     menu.classList.remove('open');
     fxBtn.setAttribute('aria-expanded', 'false');
     body.classList.remove('panel-open', 'fx-open');
-    if (restore) fxBtn.focus({ preventScroll: true });
+    // 用滑鼠打開的選單，關閉後不把焦點留在功能列，左右鍵才會是換經文
+    if (restore && byKeyboard) fxBtn.focus({ preventScroll: true });
+    else if (menu.contains(document.activeElement) || sub.contains(document.activeElement)) document.activeElement.blur();
   }
 
   // 子選單：右側放得下就放右側，否則放左側，再不行（手機）就覆蓋在主選單原位
@@ -1195,6 +1203,7 @@ window.worshipFx = { lightrays: true, galaxy: true, bokeh: false, meteors: false
   document.addEventListener('pointerdown', e => {
     if (!isOpen()) return;
     if (menu.contains(e.target) || sub.contains(e.target) || fxBtn.contains(e.target)) return;
+    window.worshipMenuClosedAt = performance.now();      // 這一下只用來關選單，不觸發雙擊全螢幕或滑動換經文
     closeMenu(false);
   }, true);
   window.addEventListener('resize', () => { if (isOpen()) closeMenu(false); });
@@ -1585,6 +1594,7 @@ void main() {
     btn.setAttribute('aria-label', label);
     btn.querySelector('.dock-label').textContent = label;
     document.body.classList.toggle('audio-on', active);
+    document.body.classList.toggle('audio-pending', pending);
     if (window.worshipVerseFit) window.worshipVerseFit();
   }
 
@@ -1992,8 +2002,8 @@ void main() {
   // 經文太長、放不進畫面時自動縮小字體，讓經文與出處都完整顯示（只影響目前這則，不改使用者設定的大小）
   const FIT_MIN = 0.3;
   function fitVerse() {
-    // 底部頻譜顯示中時，多留一段高度給它，長經文才不會和頻譜疊在一起
-    const limit = Math.min(window.innerHeight * 0.96, window.worshipEqTop ? window.worshipEqTop() : Infinity);
+    // 經文下緣不超過功能列（隱藏時也一樣，經文大小才不會跟著變動），也不碰到底部頻譜
+    const limit = Math.min(document.getElementById('dock').offsetTop - 8, window.worshipEqTop ? window.worshipEqTop() : Infinity);
     let fit = 1;
     const apply = () => box.style.setProperty('--verse-fit', fit.toFixed(2));
     apply();
@@ -2116,7 +2126,7 @@ void main() {
     const target = prevIndex();
     if (target < 0) toast('前面沒有播過的經文了'); else changeVerse(target);
   };
-  nextBtn.addEventListener('click', nextVerse);
+  nextBtn.addEventListener('click', () => { nextVerse(); hiddenHint(); });
   shuffleBtn.addEventListener('click', () => setShuffle(!shuffle));
 
   // 顯示／隱藏經文（純背景模式）：經文柔和淡出，輪播在背後照常進行，再打開時接著顯示
@@ -2138,26 +2148,51 @@ void main() {
   }
   toggleBtn.addEventListener('click', () => setHidden(!hidden));
   renderHidden();
+  // 純背景模式下打開網頁或手動換經文時說明原因，才不會以為經文壞了（簡報筆換經文時不提示，投影保持乾淨）
+  const touchOnly = window.matchMedia('(hover: none)').matches;
+  function hiddenHint() {
+    if (hidden) toast('目前是純背景模式，' + (touchOnly ? '點眼睛圖示顯示經文' : '按 H 或眼睛圖示顯示經文'));
+  }
+  setTimeout(hiddenHint, 1200);
   // 鍵盤：N 下一則、S 切換隨機、H 顯示／隱藏經文（按住不放只算一次）
   document.addEventListener('keydown', e => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('.mac-menu')) return;
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     const echo = id => window.worshipDockEcho && window.worshipDockEcho(id);
-    if (e.key === 'n' || e.key === 'N') { echo('nextVerseBtn'); nextVerse(); }
+    if (e.key === 'n' || e.key === 'N') { echo('nextVerseBtn'); nextVerse(); hiddenHint(); }
     if (e.key === 's' || e.key === 'S') { echo('shuffleBtn'); setShuffle(!shuffle); }
     if (e.key === 'h' || e.key === 'H') { echo('verseToggleBtn'); setHidden(!hidden); }
   });
   // 簡報筆與方向鍵：PageDown／→ 下一則、PageUp／← 上一則（按住不放只算一次）
-  // 用鍵盤操作 Dock 時，左右鍵仍是在圖示間移動
+  // 用鍵盤操作 Dock 或設定選單時，左右鍵仍留給它們使用
   document.addEventListener('keydown', e => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.target.closest('.mac-menu')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
     const arrow = e.key === 'ArrowRight' || e.key === 'ArrowLeft';
-    if (arrow && e.target.closest('.dock')) return;
+    if (arrow && e.target.closest('.dock, .mac-menu')) return;
     if (!arrow && e.key !== 'PageDown' && e.key !== 'PageUp') return;
     e.preventDefault();
     e.worshipRemote = true;      // 換經文時不叫出 Dock 與游標，投影畫面保持乾淨
     if (e.repeat) return;
     if (e.key === 'PageDown' || e.key === 'ArrowRight') nextVerse(); else prevVerse();
   });
+  // 觸控：往左滑下一則、往右滑上一則
+  let swipe = null;
+  document.addEventListener('touchstart', e => {
+    const t = e.touches[0], edge = 24;      // 從螢幕邊緣開始的滑動留給系統手勢
+    const zoomed = window.visualViewport && window.visualViewport.scale > 1.01;
+    const closingMenu = performance.now() - (window.worshipMenuClosedAt || -1e4) < 100;
+    swipe = e.touches.length > 1 || zoomed || closingMenu || e.target.closest('.dock, .mac-menu') || t.clientX < edge || t.clientX > window.innerWidth - edge
+      ? null : { x: t.clientX, y: t.clientY, at: performance.now() };
+  }, { passive: true });
+  document.addEventListener('touchcancel', () => { swipe = null; });
+  document.addEventListener('touchend', e => {
+    if (!swipe) return;
+    const t = e.changedTouches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y;
+    const ok = Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5 && performance.now() - swipe.at < 800;
+    swipe = null;
+    if (!ok) return;
+    if (dx < 0) nextVerse(); else prevVerse();
+    hiddenHint();
+  }, { passive: true });
   renderShuffle();
   swapTimer = setTimeout(() => advance(false), 1200);
 })();
@@ -2272,7 +2307,10 @@ void main() {
   }
 
   btn.addEventListener('click', toggle);
-  document.addEventListener('dblclick', e => { if (!e.target.closest('.dock, .mac-menu')) toggle(); });
+  document.addEventListener('dblclick', e => {
+    if (performance.now() - (window.worshipMenuClosedAt || -1e4) < 800) return;      // 連點兩下只是要關選單
+    if (!e.target.closest('.dock, .mac-menu')) toggle();
+  });
   document.addEventListener('keydown', e => {
     if ((e.key === 'f' || e.key === 'F') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) toggle();
   });
@@ -2280,15 +2318,18 @@ void main() {
   document.addEventListener('webkitfullscreenchange', sync);
 
   // 3 秒沒動作就隱藏按鈕與游標，讓畫面更沉浸
+  // 滑鼠停在功能列上時延長到 8 秒，才不會正要按就消失
+  const canHover = window.matchMedia('(hover: hover)').matches;
   let timer;
   function wake(e) {
     if (e && e.worshipRemote) return;
+    const onDock = canHover && e && e.type.startsWith('mouse') && e.target.closest && e.target.closest('.dock');
     document.body.classList.remove('idle');
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (document.body.classList.contains('panel-open')) return wake();
       document.body.classList.add('idle');
-    }, 3000);
+    }, onDock ? 8000 : 3000);
   }
   // Dock 隱藏時點到它的位置：這一下只叫出 Dock，不觸發看不見的按鈕
   let wakingTap = false;
@@ -2298,7 +2339,7 @@ void main() {
     wakingTap = false;
     if (e.target.closest('.dock')) { e.preventDefault(); e.stopPropagation(); }
   }, true);
-  ['mousemove', 'touchstart', 'keydown'].forEach(ev =>
+  ['mousemove', 'mousedown', 'touchstart', 'keydown'].forEach(ev =>
     document.addEventListener(ev, wake, { passive: true }));
   wake();
 })();
@@ -2545,12 +2586,12 @@ void main() {
 
   const visible = () => children.filter(el => !el.hidden);
 
-  // 畫面太窄時整體等比縮小
+  // 畫面太窄或太矮（手機橫放）時整體等比縮小
   function measure() {
     const list = visible();
     const len = list.reduce((sum, el) => sum + (el.classList.contains('dock-separator') ? 1 : S.base), 0)
       + S.gap * Math.max(0, list.length - 1) + S.thickness - S.base + S.peak - S.base;
-    fit = Math.min(1, Math.max(0.4, (document.documentElement.clientWidth - 24) / len));
+    fit = Math.min(1, Math.max(0.4, (document.documentElement.clientWidth - 24) / len), Math.max(0.76, document.documentElement.clientHeight / 500));
     base = S.base * fit; peak = S.peak * fit; distance = S.distance * fit; gap = S.gap * fit;
     const thick = S.thickness * fit;
     root.style.setProperty('--dock-base', base + 'px');
@@ -2559,6 +2600,7 @@ void main() {
     root.style.setProperty('--dock-pad', (thick - base) / 2 + 'px');
     root.style.setProperty('--dock-reach', (peak - base) + 'px');
     motion.forEach(st => { st.size = base; st.drawn = ''; });
+    if (window.worshipVerseFit) window.worshipVerseFit();      // 功能列高度改變後，經文重新配合
     wake();
   }
 
